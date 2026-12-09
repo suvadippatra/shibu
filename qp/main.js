@@ -17,7 +17,7 @@ function initMobileTabs() {
       const tab = btn.dataset.tab;
       $$('#qp-mobile-tabs .qp-mtab').forEach((b) => b.classList.toggle('on', b === btn));
       document.body.setAttribute('data-qp-tab', tab);
-      if (tab === 'preview') {
+      if (tab === 'preview' || tab === 'settings') {
         setTimeout(() => { fitZoom(); sched(10); }, 40);
       }
     });
@@ -65,7 +65,6 @@ function init() {
     sched();
   });
 
-  // Check if launched from Landing Hub with a sample or dropped .qpf file
   let loadedFromExternal = false;
   try {
     const pendingQpf = sessionStorage.getItem('shibu_pending_qpf');
