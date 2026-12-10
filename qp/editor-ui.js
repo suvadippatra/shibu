@@ -131,6 +131,7 @@ export function applyQPFText(rawText) {
   recalc();
   applyVars();
   requestPasteReveal();
+  fitZoom(false);
   sched(10);
   const audit = auditQPFState(S);
   if (audit.illegibleCount > 0) {
@@ -146,7 +147,7 @@ export function fitZoom(renderNow = true) {
   if (!vp || vp.clientWidth <= 0) return;
   const vpW = Math.max(240, vp.clientWidth - 40);
   const ori = getActiveOrient();
-  const pageW = ori === 'portrait' ? Math.round(210 * 3.7795) : Math.round(297 * 3.7795);
+  const pageW = Math.round(getPageDims(ori === 'portrait').w * 3.7795);
   S.zoom = Math.max(0.2, Math.min(1.5, vpW / pageW));
   if ($('z-lbl')) $('z-lbl').textContent = Math.round(S.zoom * 100) + '%';
   if (renderNow) sched();
@@ -215,6 +216,13 @@ export function initSettings() {
         S.orientOverride = o.dataset.v;
         fitZoom();
         sched();
+      } else if (p.id === 's-psize') {
+        $$('#s-psize .dopt').forEach((x) => x.classList.remove('on'));
+        o.classList.add('on');
+        S.pageSize = o.dataset.v;
+        applyVars();
+        fitZoom();
+        sched();
       } else {
         p.querySelectorAll('.dopt').forEach((x) => x.classList.remove('on'));
         o.classList.add('on');
@@ -236,8 +244,20 @@ export function initSettings() {
   });
 
   let _lastWmSrc = S.wmSrc;
+  let _awaitingWmFile = false;
+  window.addEventListener('focus', () => {
+    if (!_awaitingWmFile) return;
+    setTimeout(() => {
+      if (_awaitingWmFile && S.wmSrc !== 'custom') {
+        _awaitingWmFile = false;
+        if ($('s-wmsrc')) $('s-wmsrc').value = _lastWmSrc;
+      }
+    }, 300);
+  });
   $('s-wmsrc')?.addEventListener('change', async (e) => {
     if (e.target.value === 'custom') {
+      _awaitingWmFile = true;
+      $('wm-file').value = '';
       $('wm-file').click();
     } else if (e.target.value === 'default') {
       const pwd = prompt('Enter password to access default watermark:');
@@ -259,6 +279,7 @@ export function initSettings() {
   });
 
   $('wm-file')?.addEventListener('change', (e) => {
+    _awaitingWmFile = false;
     const f = e.target.files[0];
     if (!f) { $('s-wmsrc').value = _lastWmSrc; return; }
     const r = new FileReader();
@@ -307,7 +328,14 @@ export function initExamInfo() {
     hdr.classList.toggle('open', !S.eiCollapsed);
   });
 
-  $('f-tt')?.addEventListener('input', (e) => { S.topTitle = e.target.value; sched(); });
+  const syncTitleVal = (val, srcId) => {
+    S.topTitle = val;
+    if (srcId !== 'f-tt' && $('f-tt')) $('f-tt').value = val;
+    if (srcId !== 'f-tt-quick' && $('f-tt-quick')) $('f-tt-quick').value = val;
+    sched(0);
+  };
+  $('f-tt')?.addEventListener('input', (e) => syncTitleVal(e.target.value, 'f-tt'));
+  $('f-tt-quick')?.addEventListener('input', (e) => syncTitleVal(e.target.value, 'f-tt-quick'));
   $('f-cls')?.addEventListener('input', (e) => { S.klass = e.target.value; sched(); });
   $('f-subj')?.addEventListener('input', (e) => {
     S.subject = e.target.value;
@@ -315,7 +343,7 @@ export function initExamInfo() {
     sched();
   });
   $('f-time')?.addEventListener('input', (e) => { S.time = parseInt(e.target.value, 10) || 30; sched(); });
-  $('f-inst')?.addEventListener('input', (e) => { S.inst = e.target.value; sched(); });
+  $('f-inst')?.addEventListener('input', (e) => { S.inst = e.target.value; sched(0); });
 }
 
 function currentImportTab() {
@@ -487,7 +515,7 @@ function mkSecCard(sec, idx) {
     actualCount++;
     if (sec.questions[i].isOrNext) i++;
   }
-  const countedQ = sec.answerAny && sec.answerAny < actualCount ? sec.answerAny : actualCount;
+  const countedQ = sec.answerAny && sec.answerAny <= actualCount ? sec.answerAny : actualCount;
   const total = (sec.mpq || 0) * countedQ;
   const typeLabel = TYPES.find((t) => t.v === sec.type)?.l || sec.type;
 
@@ -609,7 +637,7 @@ function mkSecCard(sec, idx) {
   card.querySelector('.sec-mpq').addEventListener('input', (e) => { sec.mpq = parseFloat(e.target.value) || 1; recalc(); sched(); });
   card.querySelector('.sec-aany').addEventListener('input', (e) => {
     const v = parseInt(e.target.value, 10);
-    sec.answerAny = v && v > 0 && v < actualCount ? v : null;
+    sec.answerAny = v && v > 0 && v <= actualCount ? v : null;
     recalc(); sched();
   });
   card.querySelector('.sec-ag')?.addEventListener('input', (e) => { sec.ansGap = parseInt(e.target.value, 10) || 0; sched(); });

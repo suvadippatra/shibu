@@ -3,7 +3,7 @@ import { $, esc, toast } from '../shared/js/dom.js';
 import { renderTok as sharedRenderTok, stripMarkupLength } from '../shared/js/math-pipeline.js';
 import { getUnlockedWatermarkDataUrl } from '../shared/js/watermark-vault.js';
 import { animateLiveReveal, triggerPasteStageAnimation } from '../shared/js/site-prefs.js';
-import { S, BN_O, EN_O, bn, sl, getActiveOrient, applyVars, showAutoFitBtn, checkFit, stripLeadingQNum } from './state.js';
+import { S, BN_O, EN_O, bn, sl, getActiveOrient, getPageDims, applyVars, showAutoFitBtn, checkFit, stripLeadingQNum } from './state.js';
 
 const _tokCache = new Map();
 
@@ -73,7 +73,7 @@ function wrapPageNode(htmlString, zoomFactor, isPortrait) {
   const wrap = document.createElement('div');
   wrap.className = 'pp-wrap';
   wrap.style.transform = `scale(${zoomFactor})`;
-  const pageH_MM = isPortrait ? 297 : 210;
+  const pageH_MM = getPageDims(isPortrait).h;
   const pageH_PX = pageH_MM * 3.7795;
   // Collapse the extra whitespace CSS scale leaves behind, but cap at 0
   // so pages never overlap when zoom is near 1.0.
@@ -87,9 +87,8 @@ function buildMonoPageHTML(pages, isPortrait) {
   const mg = S.autoFit ? S.autoFit.margin : S.margin;
   const wmHTML = wmHtmlGenerator();
   const oriCls = isPortrait ? 'ori-portrait' : 'ori-landscape';
-  const styleDims = isPortrait
-    ? 'width: 210mm; min-height: 297mm;'
-    : 'width: 297mm; min-height: 210mm;';
+  const _d = getPageDims(isPortrait);
+  const styleDims = `width: ${_d.w}mm; min-height: ${_d.h}mm;`;
   return pages
     .map((p) => {
       const h = `<div class="qp-page preview-mono ${oriCls}" style="${styleDims}"><div class="qp-set" style="padding:${mg}cm; color:#111; width:100%;">${wmHTML}<div style="position:relative; z-index:10; height:100%;">${p}</div></div></div>`;
@@ -103,9 +102,8 @@ function buildDoublePageHTML(pages, isPortrait) {
   const wmHTML = wmHtmlGenerator();
   const divHTML = buildDivHTML(isPortrait);
   const oriCls = isPortrait ? 'ori-portrait' : 'ori-landscape';
-  const styleDims = isPortrait
-    ? 'width: 210mm; min-height: 297mm;'
-    : 'width: 297mm; min-height: 210mm;';
+  const _d = getPageDims(isPortrait);
+  const styleDims = `width: ${_d.w}mm; min-height: ${_d.h}mm;`;
   return pages
     .map((p) => {
       const setBlock = `<div class="qp-set" style="padding:${mg}cm; color:#111;">${wmHTML}<div style="position:relative; z-index:10; height:100%;">${p}</div></div>`;
@@ -118,9 +116,8 @@ function buildQuadPageHTML(pages, isPortrait) {
   const mg = S.autoFit ? S.autoFit.margin : S.margin;
   const wmHTML = wmHtmlGenerator();
   const oriCls = isPortrait ? 'ori-portrait' : 'ori-landscape';
-  const styleDims = isPortrait
-    ? 'width: 210mm; min-height: 297mm;'
-    : 'width: 297mm; min-height: 210mm;';
+  const _d = getPageDims(isPortrait);
+  const styleDims = `width: ${_d.w}mm; min-height: ${_d.h}mm;`;
   return pages
     .map((p) => {
       const quads = [1, 2, 3, 4]
@@ -136,9 +133,8 @@ function buildFlowSheets(pages, isPortrait) {
   const wmHTML = wmHtmlGenerator();
   const divHTML = buildDivHTML(isPortrait);
   const oriCls = isPortrait ? 'ori-portrait' : 'ori-landscape';
-  const styleDims = isPortrait
-    ? 'width: 210mm; min-height: 297mm;'
-    : 'width: 297mm; min-height: 210mm;';
+  const _d = getPageDims(isPortrait);
+  const styleDims = `width: ${_d.w}mm; min-height: ${_d.h}mm;`;
 
   if (pages.length === 1) {
     const h = `<div class="qp-page preview-flow ${oriCls}" style="${styleDims} justify-content: flex-end;"><div class="qp-set" style="max-width:50%; padding:${mg}cm; color:#111; position:relative;">${wmHTML}<div style="position:relative; z-index:10; height:100%;">${pages[0]}</div></div></div>`;
@@ -381,7 +377,7 @@ export async function render() {
   try {
     const vp = $('preview-vp');
     if (!vp) return;
-    const has = S.sections.length > 0 || S.subject || S.klass || (S.topTitle && S.topTitle !== 'Test no. 1');
+    const has = S.sections.length > 0 || S.subject || S.klass || (S.topTitle && S.topTitle.trim().length > 0);
 
     if (!has) {
       vp.innerHTML = `<div class="empty-ph" id="ph"><div class="ei">📄</div>Fill in exam info and add sections<br>to see the live preview here.</div>`;
@@ -412,16 +408,17 @@ export async function render() {
     const curLh = S.autoFit ? S.autoFit.lineHeight : S.lineHeight;
     const isPortrait = getActiveOrient() === 'portrait';
 
+    const pDims = getPageDims(isPortrait);
     let usableW, availH_PX;
     if (S.viewMode === 'mono') {
-      usableW = `calc(${isPortrait ? '210mm' : '297mm'} - ${curMg * 2}cm)`;
-      availH_PX = Math.round((isPortrait ? 297 : 210) * 3.7795) - curMg * 37.795 * 2 - 14;
+      usableW = `calc(${pDims.w}mm - ${curMg * 2}cm)`;
+      availH_PX = Math.round(pDims.h * 3.7795) - curMg * 37.795 * 2 - 14;
     } else if (S.viewMode === 'double' || S.viewMode === 'flow') {
-      usableW = `calc((${isPortrait ? '210mm' : '297mm'} - 1.2cm) / 2 - ${curMg * 2}cm)`;
-      availH_PX = Math.round((isPortrait ? 297 : 210) * 3.7795) - curMg * 37.795 * 2 - 14;
+      usableW = `calc((${pDims.w}mm - 1.2cm) / 2 - ${curMg * 2}cm)`;
+      availH_PX = Math.round(pDims.h * 3.7795) - curMg * 37.795 * 2 - 14;
     } else {
-      usableW = `calc((${isPortrait ? '210mm' : '297mm'} - 1.2cm) / 2 - ${curMg * 2}cm)`;
-      availH_PX = Math.round(((isPortrait ? 297 : 210) / 2) * 3.7795) - curMg * 37.795 * 2 - 14;
+      usableW = `calc((${pDims.w}mm - 1.2cm) / 2 - ${curMg * 2}cm)`;
+      availH_PX = Math.round((pDims.h / 2) * 3.7795) - curMg * 37.795 * 2 - 14;
     }
 
     measDiv.style.width = usableW;
@@ -442,14 +439,18 @@ export async function render() {
     let currentHTML = '';
     measDiv.innerHTML = '';
     for (let i = 0; i < blocks.length; i++) {
-      measDiv.insertAdjacentHTML('beforeend', blocks[i]);
+      const isSecHdr = blocks[i].includes('qp-sec-hdr');
+      const hasNextQ = isSecHdr && i + 1 < blocks.length && !blocks[i + 1].includes('qp-sec-hdr');
+      const chunk = hasNextQ ? blocks[i] + blocks[i + 1] : blocks[i];
+      measDiv.insertAdjacentHTML('beforeend', chunk);
       if (measDiv.scrollHeight > availH_PX && currentHTML !== '') {
         logicalPages.push(currentHTML);
-        currentHTML = blocks[i];
-        measDiv.innerHTML = blocks[i];
+        currentHTML = chunk;
+        measDiv.innerHTML = chunk;
       } else {
-        currentHTML += blocks[i];
+        currentHTML += chunk;
       }
+      if (hasNextQ) i++;
     }
     if (currentHTML) logicalPages.push(currentHTML);
 

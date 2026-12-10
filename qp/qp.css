@@ -96,7 +96,17 @@ body.glow-mode .qitem input[type="text"] {
   border-bottom: 1px solid var(--border);
   flex-shrink: 0;
   flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
 }
+#import-strip::-webkit-scrollbar { display: none; }
+.quick-title-input {
+  width: 100%; padding: 5px 8px; border-radius: var(--r2);
+  border: 1px solid var(--border2); background: var(--bg1); color: var(--t1);
+  font-family: var(--font-ui); font-size: 12px; outline: none;
+}
+.quick-title-input:focus { border-color: var(--accent); }
+#qpf-ta { font-family: 'JetBrains Mono', 'Tiro Bangla', monospace; }
 
 @container (max-width: 395px) {
   .hide-txt { display: none !important; }
@@ -474,10 +484,10 @@ select {
   body[data-qp-tab="editor"] #export-bar { display: none !important; }
   body[data-qp-tab="preview"] #sidebar { display: none !important; }
   body[data-qp-tab="preview"] #settings-panel { display: none !important; }
-  body[data-qp-tab="settings"] #main { overflow-y: auto !important; }
-  body[data-qp-tab="settings"] #right-col { order: 1; flex: 0 0 auto !important; height: auto !important; }
-  body[data-qp-tab="settings"] #preview { display: none !important; }
-  body[data-qp-tab="settings"] #settings-panel-body { display: block !important; max-height: none !important; }
+  body[data-qp-tab="settings"] #main { overflow: hidden !important; }
+  body[data-qp-tab="settings"] #right-col { order: 1; flex: 1 1 auto !important; height: auto !important; min-height: 0 !important; display: flex !important; flex-direction: column !important; }
+  body[data-qp-tab="settings"] #preview { display: flex !important; flex: 1 1 auto !important; min-height: 0 !important; }
+  body[data-qp-tab="settings"] #settings-panel-body { display: block !important; max-height: 34vh !important; overflow-y: auto !important; }
   body[data-qp-tab="settings"] #sidebar { order: 2; flex: 0 0 auto !important; height: auto !important; }
   body[data-qp-tab="settings"] #import-strip,
   body[data-qp-tab="settings"] #import-drawer,
@@ -575,4 +585,12 @@ select {
   .qp-page.ori-portrait { width: 210mm !important; min-height: 297mm !important; }
   .qp-page.ori-landscape { width: 297mm !important; min-height: 210mm !important; }
   .qp-set { height: auto !important; }
+}
+
+/* Keep Math Quickbar from shifting #sidebar-scroll height on focus/blur */
+#sidebar { position: relative; }
+#qp-math-bar.math-quickbar {
+  position: sticky;
+  bottom: 0;
+  z-index: 25;
 }

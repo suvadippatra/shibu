@@ -65,6 +65,7 @@ function init() {
     sched();
   });
 
+  // Check if launched from Landing Hub with a sample or dropped .qpf file
   let loadedFromExternal = false;
   try {
     const pendingQpf = sessionStorage.getItem('shibu_pending_qpf');

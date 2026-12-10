@@ -104,7 +104,7 @@
         <div class="card-body" id="ei-body">
           <div class="fgrp">
             <label class="flabel">Paper Title</label>
-            <input type="text" id="f-tt" class="bn-field" placeholder="Test no. " value="Test no. "/>
+            <input type="text" id="f-tt" class="bn-field" placeholder="e.g. Summative Evaluation - II" value=""/>
           </div>
           <div class="frow c3">
             <div class="fgrp">
@@ -170,6 +170,10 @@
       </div>
       <div id="settings-panel-body" class="open">
         <div class="settings-grid">
+          <div class="sg2 settings-full">
+            <div class="sg2-label"><span>Paper Title</span></div>
+            <input type="text" id="f-tt-quick" class="bn-field quick-title-input" placeholder="e.g. Summative Evaluation - II" value=""/>
+          </div>
           <div class="sg2">
             <div class="sg2-label"><span>Font Size</span> <span class="slider-val" id="s-fs-v">11 pt</span></div>
             <div class="slider-wrap">
@@ -192,6 +196,14 @@
               <button class="slider-btn" data-slider="s-mg" data-dir="-1">−</button>
               <input type="range" id="s-mg" min="0" max="25" value="10" step="1"/>
               <button class="slider-btn" data-slider="s-mg" data-dir="1">+</button>
+            </div>
+          </div>
+          <div class="sg2">
+            <div class="sg2-label"><span>Page Size</span></div>
+            <div class="dpick" id="s-psize">
+              <div class="dopt on" data-v="a4">A4</div>
+              <div class="dopt" data-v="letter">Letter</div>
+              <div class="dopt" data-v="legal">Legal</div>
             </div>
           </div>
           <div class="sg2">
@@ -232,7 +244,7 @@
             <div class="wm-select-wrap">
               <select id="s-wmsrc">
                 <option value="none" selected>None</option>
-                <option value="default">Default</option>
+                <option value="default">Default (Password Locked)</option>
                 <option value="custom">Custom upload…</option>
               </select>
               <input type="file" id="wm-file" accept="image/*" hidden/>

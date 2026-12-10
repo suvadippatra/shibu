@@ -30,7 +30,7 @@ export const TYPES = [
 ];
 
 export const S = {
-  topTitle: 'Test no. 1',
+  topTitle: '',
   klass: '',
   subject: '',
   time: 30,
@@ -53,6 +53,7 @@ export const S = {
   wmCustomData: null,
   orient: { mono: 'portrait', double: 'landscape', quad: 'landscape', flow: 'landscape' },
   orientOverride: 'auto',
+  pageSize: 'a4',
   ansSpace: false,
   eiCollapsed: false
 };
@@ -93,6 +94,17 @@ export function getDefaultHeading(type, mpq = 1, lang = S.paperLang) {
 export function stripLeadingQNum(text) {
   if (!text && text !== 0) return '';
   return String(text).replace(/^\s*(?:Q\.?\s*)?(?:\d+|[০-৯]+)(?:\.(?:\d+|[০-৯]+))?\s*[\.\)]\s*/i, '');
+}
+
+export const PAGE_SIZES = {
+  a4: { w: 210, h: 297 },
+  letter: { w: 215.9, h: 279.4 },
+  legal: { w: 215.9, h: 355.6 }
+};
+
+export function getPageDims(isPortrait) {
+  const dim = PAGE_SIZES[S.pageSize] || PAGE_SIZES.a4;
+  return isPortrait ? { w: dim.w, h: dim.h } : { w: dim.h, h: dim.w };
 }
 
 export function getActiveOrient() {
