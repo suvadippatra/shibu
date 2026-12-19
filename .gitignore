@@ -1,1 +1,5 @@
 node_modules/
+.aistudio/
+.env
+.env.*
+*.local

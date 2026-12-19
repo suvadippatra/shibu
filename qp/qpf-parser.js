@@ -50,7 +50,10 @@ TABLE_START: RowsxCols
 Col1 | Col2
 Val1 | Val2
 TABLE_END
-12. End the entire output with ##END on its own line.
+12. PAPER LANGUAGE & OPTION STYLE:
+    - Always emit PAPER_LANG: in ##META: use "full-en" for English papers, "mixed" for Bengali papers with English numerals (1, 2, 3), or "full-bn" for fully Bengali papers.
+    - Set OPT_STYLE: en for English MCQ options (a, b, c, d), or OPT_STYLE: bn for Bengali (ক, খ, গ, ঘ).
+13. End the entire output with ##END on its own line.
 
 CONCRETE EXAMPLE OUTPUT (FOLLOW THIS EXACT LINE-BY-LINE STRUCTURE):
 // Question Paper Format v1.1
@@ -62,7 +65,9 @@ TIME: 45
 FONT_SIZE: 11
 LINE_HEIGHT: 1.45
 MARGIN: 1.0
+PAGE_SIZE: a4
 DIVIDER: dotted
+PAPER_LANG: full-bn
 
 ##SECTION_KA
 HEADING: সঠিক উত্তরটি নির্বাচন করো:
@@ -113,7 +118,10 @@ CRITICAL LINE-BREAK & FORMATTING CONTRACT (ALL LLMs MUST OBEY):
    - Chemistry: [CHEM:H2O]. Sub/Super: C[SUB:3], x[SUP:2]. Symbols: [SYM:alpha].
    - Tables: TABLE_START: RxC ... rows separated by | ... TABLE_END.
    - Diagrams: LABELED_START ... POINTER: A : ___ ... LABELED_END.
-7. End with ##END on its own line.
+7. PAPER LANGUAGE & OPTION STYLE:
+   - Emit PAPER_LANG: in ##META ("full-en" for English papers, "mixed" for Bengali labels with English digits, "full-bn" for Bengali).
+   - Set OPT_STYLE: en for English papers and OPT_STYLE: bn for Bengali papers.
+8. End with ##END on its own line.
 
 CONCRETE EXAMPLE OUTPUT:
 // Question Paper Format v1.1
@@ -125,7 +133,9 @@ TIME: 30
 FONT_SIZE: 11
 LINE_HEIGHT: 1.45
 MARGIN: 1.0
+PAGE_SIZE: a4
 DIVIDER: dotted
+PAPER_LANG: full-bn
 
 ##SECTION_KA
 HEADING: সঠিক উত্তরটি নির্বাচন করো:
@@ -264,11 +274,11 @@ export function auditQPFState(state) {
 }
 
 export function parseQPF(rawText) {
-  const lines = repairCommonQPFMistakes(rawText).split(/\r?\n/).map((l) => l.trim());
+  const lines = repairCommonQPFMistakes(rawText).split(/\r?\n/).map((l) => l.trimEnd());
   const stripped = [];
 
   for (const l of lines) {
-    if (/^```/.test(l)) continue;
+    if (/^\s*```/.test(l)) continue;
     stripped.push(l);
   }
 
@@ -300,7 +310,8 @@ export function parseQPF(rawText) {
         heading: HDGS_BN[0],
         type: 'short',
         mpq: 1,
-        os: 'bn',
+        os: newState.paperLang === 'full-en' ? 'en' : 'bn',
+        _explicitOs: false,
         answerAny: null,
         questions: [],
         isCollapsed: false
@@ -321,17 +332,20 @@ export function parseQPF(rawText) {
       if (!curSec._explicitHeading) {
         curSec.heading = getDefaultHeading(curSec.type, curSec.mpq, newState.paperLang);
       }
+      if (!curSec._explicitOs) {
+        curSec.os = newState.paperLang === 'full-en' ? 'en' : 'bn';
+      }
       delete curSec._explicitHeading;
+      delete curSec._explicitOs;
       newState.sections.push(curSec);
       curSec = null;
     }
   };
 
   for (const raw of stripped) {
-    const line = raw.replace(/\s+/g, ' ');
+    const cleanLine = raw.trim();
     // Strip only full-line comments starting with // so geometry like "AB // CD" survives
-    if (!line || line.startsWith('//')) continue;
-    const cleanLine = line;
+    if (!cleanLine || cleanLine.startsWith('//')) continue;
 
     const secMatch = cleanLine.replace(/\s/g, '').match(/^##SECTION_([A-Z0-9_]+)$/i);
     if (secMatch) {
@@ -342,7 +356,8 @@ export function parseQPF(rawText) {
         _explicitHeading: false,
         type: 'mcq',
         mpq: 1,
-        os: 'bn',
+        os: newState.paperLang === 'full-en' ? 'en' : 'bn',
+        _explicitOs: false,
         answerAny: null,
         questions: [],
         isCollapsed: false
@@ -388,7 +403,8 @@ export function parseQPF(rawText) {
           else if (lastEx.rows.length < 30) lastEx.rows.push(cells);
         }
       } else if (curQ && !inTable && !inLabeled && mode === 'sec') {
-        curQ.text += `\n${cleanLine.replace(/\[BR\]/gi, '\n')}`;
+        const preservedIndent = (raw.match(/^[ \t]+/) || [''])[0].slice(0, 6);
+        curQ.text += `\n${preservedIndent}${cleanLine.replace(/\[BR\]/gi, '\n')}`;
       }
       continue;
     }
@@ -413,6 +429,8 @@ export function parseQPF(rawText) {
         if (['full-bn', 'mixed', 'full-en'].includes(v.toLowerCase())) newState.paperLang = v.toLowerCase();
       } else if (k === 'PAGE_SIZE') {
         if (['a4', 'letter', 'legal'].includes(v.toLowerCase())) newState.pageSize = v.toLowerCase();
+      } else if (k === 'INST' || k === 'INSTRUCTIONS') {
+        newState.inst = v;
       }
     } else if (mode === 'sec' && curSec) {
       if (k === 'TABLE_START' && curQ) {
@@ -470,13 +488,14 @@ export function parseQPF(rawText) {
         curSec.mpq = parseFloat(v) || 1;
       } else if (k === 'OPT_STYLE') {
         curSec.os = v.toLowerCase() === 'en' ? 'en' : 'bn';
+        curSec._explicitOs = true;
       } else if (k === 'ANSWER_ANY' || k === 'ANSWERANY') {
         const aVal = parseInt(v, 10);
         if (aVal > 0) curSec.answerAny = aVal;
       } else if (k === 'Q') {
         flushQ();
         const inlineImgs = [];
-        const cleanedQ = stripLeadingQNum(v).replace(/\[IMG:((?:data:|https?:|\.?\.\/)[^\]\s]+)\]/gi, (_, src) => {
+        const cleanedQ = stripLeadingQNum(v).replace(/\[IMG:((?:data:image\/|https?:|\.?\.\/)[^\]\s]+)\]/gi, (_, src) => {
           inlineImgs.push(src);
           return '';
         }).trim();
@@ -490,9 +509,9 @@ export function parseQPF(rawText) {
       } else if (k === 'OR_NEXT') {
         if (curQ) curQ.isOrNext = v.toLowerCase() === 'true';
       } else if (k === 'Q_IMAGE' || k === 'Q_IMAGE_MCQ') {
-        if (curQ && /^(data:|https?:|\.?\.\/)/i.test(v)) curQ.img = v;
+        if (curQ && /^(data:image\/|https?:|\.?\.\/)/i.test(v)) curQ.img = v;
       } else if (k === 'Q_IMAGE_BELOW') {
-        if (curQ && /^(data:|https?:|\.?\.\/)/i.test(v)) curQ.extra.push({ type: 'image', data: v, size: 60, align: 'right' });
+        if (curQ && /^(data:image\/|https?:|\.?\.\/)/i.test(v)) curQ.extra.push({ type: 'image', data: v, size: 60, align: 'right' });
       } else {
         const OPT_KEYS = { OP_K: 0, OPT_K: 0, OP_KH: 1, OPT_KH: 1, OP_G: 2, OPT_G: 2, OP_GH: 3, OPT_GH: 3 };
         if (OPT_KEYS[k] !== undefined && curQ) curQ.options[OPT_KEYS[k]] = v;
@@ -521,7 +540,9 @@ export function parseQPF(rawText) {
 export function serializeQPF(S) {
   let o = `// Question Paper Format v1.1\n// Generated by প্রশ্নপত্র Maker\n// ${new Date().toLocaleString()}\n\n##META\n`;
   o += `TOP_TITLE: ${S.topTitle}\nCLASS: ${S.klass}\nSUBJECT: ${S.subject}\nFULL_MARKS: ${S.fullMarks}\nTIME: ${S.time}\n`;
-  o += `FONT_SIZE: ${S.fontSize}\nLINE_HEIGHT: ${S.lineHeight}\nMARGIN: ${S.margin}\nPAGE_SIZE: ${S.pageSize || 'a4'}\nDIVIDER: ${S.divider}\nPAPER_LANG: ${S.paperLang}\nWATERMARK: ${S.wmSrc}\n\n`;
+  o += `FONT_SIZE: ${S.fontSize}\nLINE_HEIGHT: ${S.lineHeight}\nMARGIN: ${S.margin}\nPAGE_SIZE: ${S.pageSize || 'a4'}\nDIVIDER: ${S.divider}\nPAPER_LANG: ${S.paperLang}\nWATERMARK: ${S.wmSrc}\n`;
+  if (S.inst) o += `INST: ${String(S.inst).replace(/\r?\n/g, '[BR]')}\n`;
+  o += '\n';
 
   S.sections.forEach((sec, idx) => {
     const key = SEC_QPF[idx] || `S${idx + 1}`;
@@ -530,7 +551,7 @@ export function serializeQPF(S) {
     o += '\n';
 
     sec.questions.forEach((q) => {
-      const safeText = (q.text || '').replace(/\r?\n/g, ' [BR] ');
+      const safeText = (q.text || '').replace(/\r?\n/g, '[BR]');
       o += `Q: ${safeText}\n`;
       if (q.isOrNext) o += `OR_NEXT: true\n`;
 

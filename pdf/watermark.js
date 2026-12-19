@@ -1,19 +1,27 @@
 import { $, $$, initTheme, toast, safeDownload } from '../shared/js/dom.js';
 import {
-  isVaultEncrypted, isWatermarkUnlocked, getUnlockedWatermarkSvg, unlockDefaultWatermark
-} from '../shared/js/watermark-vault.js';
+  saveWatermarkTemplate,
+  getWatermarkTemplate,
+  clearWatermarkTemplate,
+  promptWatermarkPassword
+} from '../shared/js/wm-template-store.js';
 
 initTheme({ storageKey: 'qpm-theme' });
 
 const state = {
   pdfFile: null,
-  wmType: 'text', // 'text' | 'img' | 'svg'
+  wmType: 'text', // 'text' | 'img' | 'template' | 'svg'
   customImgFile: null,
   customImgUrl: null,
+  customImgDataUrl: null,
+  customImgName: '',
+  customImgMime: '',
+  templateDataUrl: null,
+  templateName: '',
   defaultSvgRaw: null,
   defaultSvgValid: false,
   lastBlob: null,
-  lastUrl: null,
+  lastUrl: null
 };
 
 function hexToRgbNorm(hex) {
@@ -23,7 +31,7 @@ function hexToRgbNorm(hex) {
   return {
     r: ((num >> 16) & 255) / 255,
     g: ((num >> 8) & 255) / 255,
-    b: (num & 255) / 255,
+    b: (num & 255) / 255
   };
 }
 
@@ -36,8 +44,38 @@ function getControls() {
     opacity: Number($('ctrl-o')?.value ?? 0.25),
     text: $('wm-text')?.value ?? 'CONFIDENTIAL',
     textColor: $('wm-text-color')?.value ?? '#4f46e5',
-    svgColor: $('wm-svg-color')?.value ?? '#4f46e5',
+    svgColor: $('wm-svg-color')?.value ?? '#4f46e5'
   };
+}
+
+function isSourceReady() {
+  if (state.wmType === 'text') return Boolean(($('wm-text')?.value || '').trim());
+  if (state.wmType === 'img') return Boolean(state.customImgUrl);
+  if (state.wmType === 'template') return Boolean(state.templateDataUrl);
+  if (state.wmType === 'svg') return Boolean(state.defaultSvgRaw && state.defaultSvgValid);
+  return false;
+}
+
+function syncSourceUi() {
+  const hasImg = Boolean(state.customImgUrl);
+  $('wm-img-actions')?.classList.toggle('hidden', !hasImg);
+  if ($('wm-img-status')) {
+    $('wm-img-status').textContent = hasImg ? `Loaded: ${state.customImgName || 'Custom Image'}` : 'No image selected';
+  }
+
+  const hasTpl = Boolean(state.templateDataUrl);
+  if ($('wm-tpl-status')) {
+    $('wm-tpl-status').textContent = hasTpl
+      ? `Saved Template: ${state.templateName || 'Cached Watermark'}`
+      : 'No saved watermark template in cache. Upload an Image and click Save Template.';
+  }
+  $('wm-del-tpl-btn')?.classList.toggle('hidden', !hasTpl);
+
+  const svgUnlocked = Boolean(state.defaultSvgRaw && state.defaultSvgValid);
+  $('wm-svg-locked')?.classList.toggle('hidden', svgUnlocked);
+  $('wm-svg-unlocked')?.classList.toggle('hidden', !svgUnlocked);
+
+  $('wm-tune-controls')?.classList.toggle('hidden', !isSourceReady());
 }
 
 function tintSvg(svgRaw, hexColor) {
@@ -47,6 +85,42 @@ function tintSvg(svgRaw, hexColor) {
     out = out.replace('<svg', `<svg fill="${hexColor}"`);
   }
   return out;
+}
+
+function loadImage(url) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error('Image failed to decode'));
+    img.src = url;
+  });
+}
+
+function canvasToPngBytes(canvas) {
+  return new Promise((resolve, reject) => {
+    canvas.toBlob(async (blob) => {
+      if (!blob) return reject(new Error('Canvas export failed'));
+      resolve(new Uint8Array(await blob.arrayBuffer()));
+    }, 'image/png');
+  });
+}
+
+function fileToDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(new Error('Failed to read image file'));
+    reader.readAsDataURL(file);
+  });
+}
+
+function dataUrlToUint8Array(dataUrl) {
+  const m = String(dataUrl || '').match(/^data:([^;]+);base64,(.+)$/);
+  if (!m) return null;
+  const bin = atob(m[2]);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return { mime: m[1].toLowerCase(), bytes };
 }
 
 async function svgTextToPngBytes(svgText, targetWidth = 900) {
@@ -66,21 +140,28 @@ async function svgTextToPngBytes(svgText, targetWidth = 900) {
   }
 }
 
-async function normalizeImageToPngBytes(file) {
-  const url = URL.createObjectURL(file);
-  try {
-    const img = await loadImage(url);
-    const w = img.naturalWidth || 512;
-    const h = img.naturalHeight || 512;
-    const canvas = document.createElement('canvas');
-    canvas.width = w;
-    canvas.height = h;
-    const ctx = canvas.getContext('2d');
-    ctx.drawImage(img, 0, 0, w, h);
-    return await canvasToPngBytes(canvas);
-  } finally {
-    URL.revokeObjectURL(url);
+async function normalizeImageUrlToPngBytes(url, fallbackW = 512) {
+  const img = await loadImage(url);
+  const w = img.naturalWidth || fallbackW;
+  const h = img.naturalHeight || fallbackW;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  ctx.drawImage(img, 0, 0, w, h);
+  return await canvasToPngBytes(canvas);
+}
+
+async function embedImageFromDataUrl(pdfDoc, dataUrl) {
+  const decoded = dataUrlToUint8Array(dataUrl);
+  if (decoded && decoded.mime === 'image/png') {
+    return await pdfDoc.embedPng(decoded.bytes);
   }
+  if (decoded && (decoded.mime === 'image/jpeg' || decoded.mime === 'image/jpg')) {
+    return await pdfDoc.embedJpg(decoded.bytes);
+  }
+  const pngBytes = await normalizeImageUrlToPngBytes(dataUrl, 900);
+  return await pdfDoc.embedPng(pngBytes);
 }
 
 /**
@@ -116,25 +197,8 @@ async function renderUnicodeTextPngBytes(text, hexColor) {
   return { bytes, ptWidth: w / 3.2, ptHeight: h / 3.2 };
 }
 
-function loadImage(url) {
-  return new Promise((resolve, reject) => {
-    const img = new Image();
-    img.onload = () => resolve(img);
-    img.onerror = () => reject(new Error('Image failed to decode'));
-    img.src = url;
-  });
-}
-
-function canvasToPngBytes(canvas) {
-  return new Promise((resolve, reject) => {
-    canvas.toBlob(async (blob) => {
-      if (!blob) return reject(new Error('Canvas export failed'));
-      resolve(new Uint8Array(await blob.arrayBuffer()));
-    }, 'image/png');
-  });
-}
-
 function updateSimPreview() {
+  syncSourceUi();
   const c = getControls();
   if ($('val-x')) $('val-x').textContent = `${c.x}%`;
   if ($('val-y')) $('val-y').textContent = `${c.y}%`;
@@ -169,6 +233,16 @@ function updateSimPreview() {
         imgEl.style.display = 'none';
       }
     }
+  } else if (state.wmType === 'template') {
+    if (txtEl) txtEl.style.display = 'none';
+    if (imgEl) {
+      if (state.templateDataUrl) {
+        imgEl.src = state.templateDataUrl;
+        imgEl.style.display = 'block';
+      } else {
+        imgEl.style.display = 'none';
+      }
+    }
   } else if (state.wmType === 'svg') {
     if (txtEl) txtEl.style.display = 'none';
     if (imgEl) {
@@ -183,28 +257,27 @@ function updateSimPreview() {
   }
 }
 
-async function initDefaultSvg() {
-  if (isVaultEncrypted()) {
-    if (isWatermarkUnlocked()) {
-      state.defaultSvgRaw = getUnlockedWatermarkSvg();
-      state.defaultSvgValid = /<svg[\s>]/i.test(state.defaultSvgRaw || '');
-      updateSimPreview();
-    }
-    return;
-  }
-  try {
-    const res = await fetch('watermark.svg');
-    if (!res.ok) return;
-    const raw = await res.text();
-    state.defaultSvgRaw = raw;
-    state.defaultSvgValid = /<svg[\s>]/i.test(raw);
-    if (!state.defaultSvgValid) {
-      toast('Default watermark.svg is invalid; SVG preset skipped.', 'warn', 4000);
-    }
+async function hydrateSavedTemplate() {
+  const tpl = await getWatermarkTemplate();
+  if (tpl && tpl.dataUrl) {
+    state.templateDataUrl = tpl.dataUrl;
+    state.templateName = tpl.name || 'Saved Template';
     updateSimPreview();
-  } catch (_) {
-    // Offline/missing watermark.svg still leaves Text and Image tabs working cleanly.
   }
+}
+
+async function unlockDefaultWithModal() {
+  const res = await promptWatermarkPassword({ fallbackUrl: 'watermark.svg' });
+  if (!res) return false;
+  state.defaultSvgRaw = res.svgText;
+  state.defaultSvgValid = /<svg[\s>]/i.test(res.svgText || '');
+  if (!state.defaultSvgValid) {
+    toast('Default watermark SVG is invalid.', 'warn');
+    return false;
+  }
+  toast('Default watermark unlocked.', 'success');
+  updateSimPreview();
+  return true;
 }
 
 function setSelectedPdf(file) {
@@ -218,26 +291,30 @@ function setSelectedPdf(file) {
 }
 
 async function switchTab(type) {
-  if (type === 'svg' && isVaultEncrypted() && !isWatermarkUnlocked()) {
-    const pwd = prompt('Enter password to unlock default SVG watermark:');
-    if (!pwd) return;
-    const ok = await unlockDefaultWatermark(pwd.trim(), 'watermark.svg');
-    if (!ok) {
-      toast('Access Denied: Incorrect Password', 'error');
-      return;
-    }
-    state.defaultSvgRaw = getUnlockedWatermarkSvg();
-    state.defaultSvgValid = true;
-    toast('Default SVG watermark unlocked.', 'success');
-  }
   state.wmType = type;
   $$('.type-tab').forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.type === type);
   });
-  ['text', 'img', 'svg'].forEach((t) => {
+  ['text', 'img', 'template', 'svg'].forEach((t) => {
     $(`sec-${t}`)?.classList.toggle('hidden', t !== type);
   });
   updateSimPreview();
+
+  if (type === 'svg' && !state.defaultSvgValid) {
+    await unlockDefaultWithModal();
+  }
+}
+
+function removeCustomImage() {
+  if (state.customImgUrl) URL.revokeObjectURL(state.customImgUrl);
+  state.customImgFile = null;
+  state.customImgUrl = null;
+  state.customImgDataUrl = null;
+  state.customImgName = '';
+  state.customImgMime = '';
+  if ($('wm-img-file')) $('wm-img-file').value = '';
+  updateSimPreview();
+  toast('Custom watermark removed.', 'info');
 }
 
 async function applyWatermark() {
@@ -285,7 +362,7 @@ async function applyWatermark() {
             width: drawW,
             height: drawH,
             opacity: c.opacity,
-            rotate: rotDeg,
+            rotate: rotDeg
           });
         }
       } else {
@@ -307,7 +384,7 @@ async function applyWatermark() {
             font,
             color: rgb(r, g, b),
             opacity: c.opacity,
-            rotate: rotDeg,
+            rotate: rotDeg
           });
         }
       }
@@ -322,7 +399,7 @@ async function applyWatermark() {
       } else if (state.customImgFile.type === 'image/jpeg') {
         embedded = await pdfDoc.embedJpg(await state.customImgFile.arrayBuffer());
       } else {
-        const pngBytes = await normalizeImageToPngBytes(state.customImgFile);
+        const pngBytes = await normalizeImageUrlToPngBytes(state.customImgUrl);
         embedded = await pdfDoc.embedPng(pngBytes);
       }
       const dims = embedded.scaleToFit(220 * c.scale, 220 * c.scale);
@@ -338,12 +415,34 @@ async function applyWatermark() {
           width: dims.width,
           height: dims.height,
           opacity: c.opacity,
-          rotate: rotDeg,
+          rotate: rotDeg
+        });
+      }
+    } else if (state.wmType === 'template') {
+      if (!state.templateDataUrl) {
+        toast('No saved template in cache. Save one from Image first.', 'warn');
+        return;
+      }
+      const embedded = await embedImageFromDataUrl(pdfDoc, state.templateDataUrl);
+      const dims = embedded.scaleToFit(220 * c.scale, 220 * c.scale);
+      const dx = (dims.width / 2) * Math.cos(rad) - (dims.height / 2) * Math.sin(rad);
+      const dy = (dims.width / 2) * Math.sin(rad) + (dims.height / 2) * Math.cos(rad);
+      for (const page of pages) {
+        const { width, height } = page.getSize();
+        const cx = (c.x / 100) * width;
+        const cy = (1 - c.y / 100) * height;
+        page.drawImage(embedded, {
+          x: cx - dx,
+          y: cy - dy,
+          width: dims.width,
+          height: dims.height,
+          opacity: c.opacity,
+          rotate: rotDeg
         });
       }
     } else if (state.wmType === 'svg') {
       if (!state.defaultSvgRaw || !state.defaultSvgValid) {
-        toast('Valid default watermark.svg is not available.', 'warn');
+        toast('Unlock the default watermark first.', 'warn');
         return;
       }
       const tinted = tintSvg(state.defaultSvgRaw, c.svgColor);
@@ -362,7 +461,7 @@ async function applyWatermark() {
           width: dims.width,
           height: dims.height,
           opacity: c.opacity,
-          rotate: rotDeg,
+          rotate: rotDeg
         });
       }
     }
@@ -385,7 +484,7 @@ async function applyWatermark() {
 }
 
 document.addEventListener('DOMContentLoaded', () => {
-  initDefaultSvg();
+  hydrateSavedTemplate();
   updateSimPreview();
 
   const dropZone = $('drop-zone');
@@ -415,15 +514,53 @@ document.addEventListener('DOMContentLoaded', () => {
     $(id)?.addEventListener('input', updateSimPreview);
   });
 
-  $('wm-img-file')?.addEventListener('change', (e) => {
+  $('wm-img-file')?.addEventListener('change', async (e) => {
     const f = e.target.files?.[0];
     if (!f) return;
     if (state.customImgUrl) URL.revokeObjectURL(state.customImgUrl);
     state.customImgFile = f;
     state.customImgUrl = URL.createObjectURL(f);
+    state.customImgName = f.name || 'Custom Image';
+    state.customImgMime = f.type || 'image/png';
+    try {
+      state.customImgDataUrl = await fileToDataUrl(f);
+    } catch (_) {
+      state.customImgDataUrl = null;
+    }
     updateSimPreview();
   });
 
+  $('wm-img-remove')?.addEventListener('click', removeCustomImage);
+
+  $('wm-save-tpl-btn')?.addEventListener('click', async () => {
+    if (!state.customImgDataUrl) {
+      toast('Upload a custom image first.', 'warn');
+      return;
+    }
+    const res = await saveWatermarkTemplate({
+      dataUrl: state.customImgDataUrl,
+      name: state.customImgName || 'Saved Template',
+      mime: state.customImgMime || 'image/png'
+    });
+    if (res.ok) {
+      state.templateDataUrl = state.customImgDataUrl;
+      state.templateName = res.template.name;
+      updateSimPreview();
+      toast('Watermark template saved to offline cache.', 'success');
+    } else {
+      toast('Could not save watermark template to cache.', 'error');
+    }
+  });
+
+  $('wm-del-tpl-btn')?.addEventListener('click', async () => {
+    await clearWatermarkTemplate();
+    state.templateDataUrl = null;
+    state.templateName = '';
+    updateSimPreview();
+    toast('Saved watermark template deleted from cache.', 'info');
+  });
+
+  $('wm-unlock-btn')?.addEventListener('click', unlockDefaultWithModal);
   $('apply-btn')?.addEventListener('click', applyWatermark);
 
   $('open-browser-btn')?.addEventListener('click', () => {

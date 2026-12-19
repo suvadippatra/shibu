@@ -1,9 +1,11 @@
 /* QP Maker Bootstrap Entry Point */
 import { $, $$, initTheme, toast, uid } from '../shared/js/dom.js';
 import { initSiteRuntime } from '../shared/js/site-prefs.js';
-import { S, HDGS_BN, applyVars, getHdgs } from './state.js';
+import { isLibraryEnabled, getLibraryItem } from '../shared/js/library-store.js';
+import { getWatermarkTemplate } from '../shared/js/wm-template-store.js';
+import { S, applyVars, getDefaultHeading, syncFields, applyQpSnapshot } from './state.js';
 import { SAMPLE_BN_MATH_QPF } from './qpf-parser.js';
-import { sched } from './renderer.js';
+import { sched, renderNow, invalidateRenderCache } from './renderer.js';
 import {
   applyQPFText, fitZoom, initSettings, initExamInfo, initImport,
   initZoom, initResize, initSliderButtons, initDiagramModal,
@@ -13,12 +15,20 @@ import {
 function initMobileTabs() {
   document.body.setAttribute('data-qp-tab', 'editor');
   $$('#qp-mobile-tabs .qp-mtab').forEach((btn) => {
+    btn.setAttribute('aria-selected', btn.classList.contains('on') ? 'true' : 'false');
     btn.addEventListener('click', () => {
       const tab = btn.dataset.tab;
-      $$('#qp-mobile-tabs .qp-mtab').forEach((b) => b.classList.toggle('on', b === btn));
+      $$('#qp-mobile-tabs .qp-mtab').forEach((b) => {
+        const active = b === btn;
+        b.classList.toggle('on', active);
+        b.setAttribute('aria-selected', active ? 'true' : 'false');
+      });
       document.body.setAttribute('data-qp-tab', tab);
-      if (tab === 'preview' || tab === 'settings') {
-        setTimeout(() => { fitZoom(); sched(10); }, 40);
+      if (tab === 'settings') {
+        requestAnimationFrame(() => {
+          fitZoom(false);
+          renderNow();
+        });
       }
     });
   });
@@ -39,6 +49,7 @@ function init() {
   initInfoAndExports();
   initMathQuickBar();
   initMobileTabs();
+  syncFields();
   fitZoom(false);
 
   document.querySelector('.logo')?.addEventListener('dblclick', (e) => {
@@ -50,13 +61,14 @@ function init() {
   $('add-sec')?.addEventListener('click', () => {
     if (S.sections.length >= 10) { toast('Maximum 10 sections.', 'warn'); return; }
     const i = S.sections.length;
-    const hdgs = getHdgs();
+    const type = ['mcq', 'short', 'descriptive', 'long'][Math.min(i, 3)];
+    const mpq = [1, 1, 2, 3][Math.min(i, 3)];
     S.sections.push({
       id: uid(),
-      heading: hdgs[Math.min(i, 3)],
-      type: ['mcq', 'short', 'descriptive', 'long'][Math.min(i, 3)],
-      mpq: [1, 1, 2, 3][Math.min(i, 3)],
-      os: 'bn',
+      heading: getDefaultHeading(type, mpq, S.paperLang),
+      type,
+      mpq,
+      os: S.paperLang === 'full-en' ? 'en' : 'bn',
       answerAny: null,
       isCollapsed: false,
       questions: []
@@ -65,12 +77,51 @@ function init() {
     sched();
   });
 
-  // Check if launched from Landing Hub with a sample or dropped .qpf file
+  if ($('menu-saved-lib') && isLibraryEnabled()) {
+    $('menu-saved-lib').style.display = 'block';
+  }
+
+  getWatermarkTemplate().then((tpl) => {
+    if (tpl && tpl.dataUrl) {
+      S.wmTemplateData = tpl.dataUrl;
+      S.wmTemplateName = tpl.name || 'Saved Template';
+      syncFields();
+      if (S.wmSrc === 'template') renderNow();
+    }
+  }).catch(() => {});
+
+  // Check if launched from Saved Library, Landing Hub quick import, or sample
   let loadedFromExternal = false;
   try {
+    const pendingLibId = sessionStorage.getItem('shibu_pending_qp_lib');
+    if (pendingLibId) {
+      sessionStorage.removeItem('shibu_pending_qp_lib');
+      getLibraryItem(pendingLibId).then((rec) => {
+        if (!rec || !rec.payload) return;
+        if (rec.payload.snapshot && applyQpSnapshot(rec.payload.snapshot, rec.id)) {
+          invalidateRenderCache();
+          syncFields();
+          rebuildSecs({ recordHistory: false });
+          applyVars();
+          fitZoom(false);
+          renderNow();
+          initUndoRedo();
+          toast(`Loaded "${rec.title}" for editing.`, 'success');
+        } else if (typeof rec.payload.qpf === 'string') {
+          S._libraryId = rec.id;
+          applyQPFText(rec.payload.qpf);
+          toast(`Loaded "${rec.title}" for editing.`, 'success');
+        }
+      }).catch(() => {});
+      loadedFromExternal = true;
+    }
+  } catch (_) {}
+
+  try {
     const pendingQpf = sessionStorage.getItem('shibu_pending_qpf');
-    if (pendingQpf) {
+    if (!loadedFromExternal && pendingQpf) {
       sessionStorage.removeItem('shibu_pending_qpf');
+      S._libraryId = null;
       applyQPFText(pendingQpf);
       toast('Loaded QPF file into editor!', 'success');
       loadedFromExternal = true;
@@ -82,6 +133,7 @@ function init() {
   const params = new URLSearchParams(window.location.search);
   if (!loadedFromExternal && params.get('sample') === 'bn-math') {
     try {
+      S._libraryId = null;
       applyQPFText(SAMPLE_BN_MATH_QPF);
       toast('Sample Bengali Math paper loaded!', 'success');
       loadedFromExternal = true;
@@ -93,10 +145,10 @@ function init() {
   if (!loadedFromExternal) {
     S.sections.push({
       id: uid(),
-      heading: HDGS_BN[0],
+      heading: getDefaultHeading('mcq', 1, S.paperLang),
       type: 'mcq',
       mpq: 1,
-      os: 'bn',
+      os: S.paperLang === 'full-en' ? 'en' : 'bn',
       answerAny: null,
       isCollapsed: false,
       questions: []
@@ -109,7 +161,7 @@ function init() {
   let resizeTimer;
   window.addEventListener('resize', () => {
     clearTimeout(resizeTimer);
-    resizeTimer = setTimeout(() => fitZoom(true), 200);
+    resizeTimer = setTimeout(() => fitZoom(true), 160);
   });
 }
 

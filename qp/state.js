@@ -2,8 +2,6 @@
 import { $, $$ } from '../shared/js/dom.js';
 import { findUnmatchedMathTokens } from '../shared/js/math-pipeline.js';
 
-export const DEFAULT_WM_HASH = 'd89c34cb1d5083183db108522761b3bec45ac9cb159da982121ee4b4e934297c';
-
 export const BN_L = ['ক', 'খ', 'গ', 'ঘ', 'ঙ', 'চ', 'ছ', 'জ', 'ঝ', 'ঞ'];
 export const EN_L = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J'];
 export const BN_O = ['ক', 'খ', 'গ', 'ঘ'];
@@ -51,21 +49,28 @@ export const S = {
   autoFit: null,
   autoFitDirty: false,
   wmCustomData: null,
+  wmTemplateData: null,
+  wmTemplateName: '',
+  wmDefaultData: null,
   orient: { mono: 'portrait', double: 'landscape', quad: 'landscape', flow: 'landscape' },
   orientOverride: 'auto',
   pageSize: 'a4',
   ansSpace: false,
-  eiCollapsed: false
+  eiCollapsed: false,
+  _libraryId: null
 };
 
 export const linkMode = { active: false, secId: null, sel: [] };
+
+export const isBnLabels = () => S.paperLang !== 'full-en';
+export const isBnDigits = () => S.paperLang === 'full-bn';
 
 export const bn = (n) => {
   const num = Number(n);
   const clean = Number.isFinite(num) ? String(Number(num.toFixed(2))) : '0';
   return clean
     .split('')
-    .map((c) => (S.paperLang === 'full-bn' && c >= '0' && c <= '9' ? ['০', '১', '২', '৩', '৪', '৫', '৬', '৭', '৮', '৯'][+c] : c))
+    .map((c) => (isBnDigits() && c >= '0' && c <= '9' ? ['০', '১', '২', '৩', '৪', '৫', '৬', '৭', '৮', '৯'][+c] : c))
     .join('');
 };
 
@@ -93,7 +98,8 @@ export function getDefaultHeading(type, mpq = 1, lang = S.paperLang) {
 
 export function stripLeadingQNum(text) {
   if (!text && text !== 0) return '';
-  return String(text).replace(/^\s*(?:Q\.?\s*)?(?:\d+|[০-৯]+)(?:\.(?:\d+|[০-৯]+))?\s*[\.\)]\s*/i, '');
+  // Require whitespace after '.' or ')' so leading decimals like "1.5 is a number" stay intact.
+  return String(text).replace(/^\s*(?:Q\.?\s*)?(?:\d+|[০-৯]+)(?:\.(?:\d+|[০-৯]+))?[\.\)]\s+/i, '');
 }
 
 export const PAGE_SIZES = {
@@ -111,11 +117,168 @@ export function getActiveOrient() {
   return S.orientOverride === 'auto' ? S.orient[S.viewMode] || 'landscape' : S.orientOverride;
 }
 
+export function getPrintPageRule() {
+  const ori = getActiveOrient();
+  const dims = getPageDims(ori === 'portrait');
+  return `@page { size: ${dims.w}mm ${dims.h}mm; margin: 0; }`;
+}
+
 export function applyVars() {
   const af = S.autoFit;
   document.documentElement.style.setProperty('--p-fsize', (af ? af.fontSize : S.fontSize) + 'pt');
   document.documentElement.style.setProperty('--p-lh', af ? af.lineHeight : S.lineHeight);
   document.documentElement.style.setProperty('--p-margin', (af ? af.margin : S.margin) + 'cm');
+}
+
+/* Lightweight in-memory asset cache so undo snapshots stay tiny and Quad preview reuses decoded Blob URLs */
+const _assetDataToId = new Map();
+const _assetIdToData = new Map();
+const _assetIdToBlob = new Map();
+let _assetSeq = 0;
+
+function dataUrlToBlobUrl(dataUrl) {
+  try {
+    if (typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function' || typeof atob !== 'function') return null;
+    const m = String(dataUrl).match(/^data:([^;]+);base64,(.+)$/);
+    if (!m) return null;
+    const bin = atob(m[2]);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return URL.createObjectURL(new Blob([bytes], { type: m[1] }));
+  } catch (_) {
+    return null;
+  }
+}
+
+export function registerAsset(dataUrl) {
+  if (!dataUrl || typeof dataUrl !== 'string' || !dataUrl.startsWith('data:')) return dataUrl;
+  const existing = _assetDataToId.get(dataUrl);
+  if (existing) return existing;
+  const id = `asset:${++_assetSeq}`;
+  _assetDataToId.set(dataUrl, id);
+  _assetIdToData.set(id, dataUrl);
+  const blobUrl = dataUrlToBlobUrl(dataUrl);
+  if (blobUrl) _assetIdToBlob.set(id, blobUrl);
+  return id;
+}
+
+export function getDisplayAssetUrl(src) {
+  if (!src || typeof src !== 'string') return '';
+  if (src.startsWith('asset:')) {
+    return _assetIdToBlob.get(src) || _assetIdToData.get(src) || '';
+  }
+  if (src.startsWith('data:')) {
+    const id = registerAsset(src);
+    return _assetIdToBlob.get(id) || src;
+  }
+  return src;
+}
+
+export function resolveAssetDataUrl(src) {
+  if (!src || typeof src !== 'string') return src;
+  if (src.startsWith('asset:')) return _assetIdToData.get(src) || null;
+  return src;
+}
+
+export function resetAssets() {
+  if (typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
+    _assetIdToBlob.forEach((blobUrl) => {
+      try { URL.revokeObjectURL(blobUrl); } catch (_) {}
+    });
+  }
+  _assetDataToId.clear();
+  _assetIdToData.clear();
+  _assetIdToBlob.clear();
+  _assetSeq = 0;
+}
+
+export function dehydrateSectionsForHistory(sections) {
+  return (sections || []).map((sec) => ({
+    ...sec,
+    questions: (sec.questions || []).map((q) => ({
+      ...q,
+      options: Array.isArray(q.options) ? [...q.options] : ['', '', '', ''],
+      img: q.img ? registerAsset(q.img) : null,
+      extra: (q.extra || []).map((ex) => ({
+        ...ex,
+        rows: ex.rows ? ex.rows.map((r) => [...r]) : undefined,
+        pointers: ex.pointers ? ex.pointers.map((p) => ({ ...p })) : undefined,
+        data: ex.data ? registerAsset(ex.data) : ex.data,
+        png: ex.png ? registerAsset(ex.png) : ex.png
+      }))
+    }))
+  }));
+}
+
+export function rehydrateSectionsFromHistory(sections) {
+  return (sections || []).map((sec) => ({
+    ...sec,
+    questions: (sec.questions || []).map((q) => ({
+      ...q,
+      options: Array.isArray(q.options) ? [...q.options] : ['', '', '', ''],
+      img: q.img ? resolveAssetDataUrl(q.img) : null,
+      extra: (q.extra || []).map((ex) => ({
+        ...ex,
+        rows: ex.rows ? ex.rows.map((r) => [...r]) : undefined,
+        pointers: ex.pointers ? ex.pointers.map((p) => ({ ...p })) : undefined,
+        data: ex.data ? resolveAssetDataUrl(ex.data) : ex.data,
+        png: ex.png ? resolveAssetDataUrl(ex.png) : ex.png
+      }))
+    }))
+  }));
+}
+
+export function buildQpSnapshot() {
+  const sections = (S.sections || []).map((sec) => ({
+    ...sec,
+    questions: (sec.questions || []).map((q) => ({
+      ...q,
+      options: Array.isArray(q.options) ? [...q.options] : ['', '', '', ''],
+      img: q.img ? resolveAssetDataUrl(q.img) : null,
+      extra: (q.extra || []).map((ex) => ({
+        ...ex,
+        rows: ex.rows ? ex.rows.map((r) => [...r]) : undefined,
+        pointers: ex.pointers ? ex.pointers.map((p) => ({ ...p })) : undefined,
+        data: ex.data ? resolveAssetDataUrl(ex.data) : ex.data,
+        png: ex.png ? resolveAssetDataUrl(ex.png) : ex.png
+      }))
+    }))
+  }));
+  return {
+    topTitle: S.topTitle,
+    klass: S.klass,
+    subject: S.subject,
+    time: S.time,
+    inst: S.inst,
+    paperLang: S.paperLang,
+    fontSize: S.fontSize,
+    lineHeight: S.lineHeight,
+    margin: S.margin,
+    divider: S.divider,
+    wmSrc: S.wmSrc === 'custom' ? 'custom' : S.wmSrc === 'template' ? 'template' : 'none',
+    wmOpacity: S.wmOpacity,
+    wmSize: S.wmSize,
+    wmCustomData: S.wmSrc === 'custom' ? S.wmCustomData : null,
+    wmTemplateData: S.wmSrc === 'template' ? S.wmTemplateData : null,
+    viewMode: S.viewMode,
+    orientOverride: S.orientOverride,
+    pageSize: S.pageSize,
+    ansSpace: S.ansSpace,
+    sections
+  };
+}
+
+export function applyQpSnapshot(snap, libId = null) {
+  if (!snap || !Array.isArray(snap.sections)) return false;
+  Object.assign(S, {
+    ...snap,
+    wmTemplateData: snap.wmTemplateData || S.wmTemplateData || null,
+    wmTemplateName: snap.wmTemplateName || S.wmTemplateName || '',
+    autoFit: null,
+    _libraryId: libId || null,
+    sections: rehydrateSectionsFromHistory(snap.sections)
+  });
+  return true;
 }
 
 export function exFname(ext) {
@@ -162,12 +325,12 @@ export function recalc() {
       actualCount++;
       if (s.questions[i].isOrNext) i++;
     }
-    if (s.answerAny && s.answerAny >= actualCount) s.answerAny = null;
+    if (s.answerAny && s.answerAny > actualCount) s.answerAny = null;
     if (actualCount > 0) {
       statsStr += `[${sl(idx)}: ${bn(actualCount)}] `;
       totalQ += actualCount;
     }
-    const countedQ = s.answerAny && s.answerAny < actualCount ? s.answerAny : actualCount;
+    const countedQ = s.answerAny && s.answerAny <= actualCount ? s.answerAny : actualCount;
     return t + (s.mpq || 0) * countedQ;
   }, 0);
 
@@ -176,8 +339,9 @@ export function recalc() {
 
   const statEl = $('topbar-stats');
   if (statEl) {
-    const fmLabel = S.paperLang === 'full-en' ? 'Marks' : 'নম্বর';
-    const qLabel = S.paperLang === 'full-en' ? 'Total Q' : 'মোট প্রশ্ন';
+    const bnLbl = isBnLabels();
+    const fmLabel = bnLbl ? 'নম্বর' : 'Marks';
+    const qLabel = bnLbl ? 'মোট প্রশ্ন' : 'Total Q';
     statEl.textContent = `${statsStr} | ${qLabel}: ${bn(totalQ)} | ${fmLabel}: ${bn(S.fullMarks)}`;
   }
 
@@ -240,6 +404,7 @@ export function syncFields() {
     if (e) e.value = v !== undefined && v !== null ? v : '';
   };
   set('f-tt', S.topTitle);
+  set('f-tt-quick', S.topTitle);
   set('f-cls', S.klass);
   set('f-subj', S.subject);
   set('f-time', S.time);
@@ -255,15 +420,58 @@ export function syncFields() {
   if ($('s-fs')) { $('s-fs').value = S.fontSize; $('s-fs-v').textContent = S.fontSize + ' pt'; }
   if ($('s-lh')) { $('s-lh').value = S.lineHeight; $('s-lh-v').textContent = S.lineHeight.toFixed(2); }
   if ($('s-mg')) { $('s-mg').value = S.margin * 10; $('s-mg-v').textContent = S.margin.toFixed(1) + ' cm'; }
-  $$('.dopt').forEach((o) => {
-    if (o.parentElement.id === 's-orient') o.classList.toggle('on', o.dataset.v === S.orientOverride);
-    else o.classList.toggle('on', o.dataset.d === S.divider);
-  });
-  $$('#s-plang .pill').forEach((p) => p.classList.toggle('on', p.dataset.v === S.paperLang));
-  $$('#pv-mode .pill').forEach((p) => p.classList.toggle('on', p.dataset.m === S.viewMode));
-  if ($('subj-warn')) $('subj-warn').style.display = S.subject.length > 26 ? 'inline' : 'none';
+  if ($('s-wmo')) { $('s-wmo').value = S.wmOpacity; $('s-wmo-v').textContent = S.wmOpacity + '%'; }
+  if ($('s-wms')) { $('s-wms').value = S.wmSize; $('s-wms-v').textContent = S.wmSize + '%'; }
+  const srcVal = S.wmSrc || 'none';
+  if ($('s-wmsrc')) { $('s-wmsrc').value = srcVal; }
+  const wmActive =
+    (srcVal === 'custom' && !!S.wmCustomData) ||
+    (srcVal === 'template' && !!S.wmTemplateData) ||
+    (srcVal === 'default' && !!S.wmDefaultData);
+  if ($('wm-op-wrap')) $('wm-op-wrap').style.display = wmActive ? '' : 'none';
+  if ($('wm-sz-wrap')) $('wm-sz-wrap').style.display = wmActive ? '' : 'none';
+  const hasTpl = !!S.wmTemplateData;
+  if ($('wm-opt-tpl')) {
+    $('wm-opt-tpl').textContent = hasTpl ? `Saved Template (${S.wmTemplateName || 'Cached'})` : 'Saved Template (None)';
+  }
+  if ($('wm-src-badge')) {
+    $('wm-src-badge').textContent =
+      srcVal === 'custom' && S.wmCustomData
+        ? 'Custom Image'
+        : srcVal === 'template' && S.wmTemplateData
+        ? 'Cached Template'
+        : srcVal === 'default' && S.wmDefaultData
+        ? 'Default Unlocked'
+        : 'None';
+  }
+  const showActions = wmActive || hasTpl;
+  if ($('wm-actions')) $('wm-actions').style.display = showActions ? 'flex' : 'none';
+  if ($('wm-change-btn')) $('wm-change-btn').style.display = srcVal === 'custom' ? '' : 'none';
+  if ($('wm-save-tpl-btn')) $('wm-save-tpl-btn').style.display = srcVal === 'custom' && S.wmCustomData ? '' : 'none';
+  if ($('wm-rm-btn')) $('wm-rm-btn').style.display = wmActive ? '' : 'none';
+  if ($('wm-del-tpl-btn')) $('wm-del-tpl-btn').style.display = hasTpl ? '' : 'none';
+
+  const toggleGroup = (selector, isActiveFn) => {
+    $$(selector).forEach((el) => {
+      const active = !!isActiveFn(el);
+      el.classList.toggle('on', active);
+      if (el.tagName === 'BUTTON') el.setAttribute('aria-pressed', active ? 'true' : 'false');
+    });
+  };
+  toggleGroup('#s-orient .dopt', (o) => o.dataset.v === S.orientOverride);
+  toggleGroup('#s-psize .dopt', (o) => o.dataset.v === (S.pageSize || 'a4'));
+  toggleGroup('.dopt[data-d]', (o) => o.dataset.d === S.divider);
+  toggleGroup('#s-plang .pill', (p) => p.dataset.v === S.paperLang);
+  toggleGroup('#pv-mode .pill', (p) => p.dataset.m === S.viewMode);
+
+  if ($('subj-warn')) $('subj-warn').style.display = (S.subject || '').length > 26 ? 'inline' : 'none';
   if ($('ans-space-btn')) {
     $('ans-space-btn').classList.toggle('active', S.ansSpace);
+    $('ans-space-btn').setAttribute('aria-pressed', S.ansSpace ? 'true' : 'false');
     $('ans-space-btn').textContent = S.ansSpace ? 'Ans Space: ON' : 'Ans Space: OFF';
+  }
+  const addSecBtn = $('add-sec');
+  if (addSecBtn) {
+    addSecBtn.textContent = isBnLabels() ? '+ Add Section (বিভাগ)' : '+ Add Section';
   }
 }

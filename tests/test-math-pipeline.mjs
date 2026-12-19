@@ -68,6 +68,21 @@ test('findUnmatchedMathTokens catches unclosed [EQ:...] and $ delimiters', () =>
 test('stripMarkupLength ignores markup and measures visible characters', () => {
   assert.equal(stripMarkupLength('[EQ:\\frac{1}{2}]'), 2);
   assert.equal(stripMarkupLength('<math><mi>x</mi></math>'), 1);
+  assert.equal(stripMarkupLength('**Option A**'), 8);
+  assert.equal(stripMarkupLength('_Option B_'), 8);
+  assert.equal(stripMarkupLength('________'), 8);
+});
+
+test('renderTok guards escaped markdown markers and currency prose', () => {
+  const escaped = renderTok('\\**not bold\\** and \\_not italic\\_');
+  assert.doesNotMatch(escaped, /<strong>/);
+  assert.doesNotMatch(escaped, /<em>/);
+  assert.match(escaped, /\*\*not bold\*\*/);
+  assert.match(escaped, /_not italic_/);
+
+  const currency = renderTok('Cost is $5 and $10');
+  assert.doesNotMatch(currency, /katex/);
+  assert.match(currency, /\$5 and \$10/);
 });
 
 test('qpfStateToCbtString exports sections and Bengali math cleanly', () => {
@@ -125,3 +140,33 @@ test('shorthandToLatex preserves existing LaTeX commands and handles incomplete 
   assert.equal(shorthandToLatex('(x+1)/'), '(x+1)/');
 });
 
+test('renderTok returns identical results across repeated LRU cache hits', () => {
+  const input = 'সমাধান: [EQ:\\frac{x+1}{2}] ও [CHEM:H2SO4]';
+  const first = renderTok(input);
+  const second = renderTok(input);
+  assert.equal(second, first);
+  assert.match(first, /frac-stack/);
+  assert.match(first, /H<sub>2<\/sub>SO<sub>4<\/sub>/);
+});
+
+test('formatContent guards currency prose and supports singlePass KaTeX rendering', () => {
+  const currency = formatContent('Items cost $5 and $12 total.', 'KATEX_LOCAL', 'LATEX', undefined, { singlePass: true });
+  assert.doesNotMatch(currency, /<span class="katex"/);
+  assert.match(currency, /\$5 and \$12/);
+
+  let calls = 0;
+  const mockKatex = {
+    renderToString(expr, opts) {
+      calls++;
+      return `<span class="mock-katex" data-display="${opts?.displayMode ? 1 : 0}">${expr}</span>`;
+    }
+  };
+  const expr = 'Calculate $x^2 + 1$ and $$\\frac{a}{b}$$ (price $5 and $10).';
+  const out1 = formatContent(expr, 'KATEX_LOCAL', 'LATEX', mockKatex, { singlePass: true });
+  const out2 = formatContent(expr, 'KATEX_LOCAL', 'LATEX', mockKatex, { singlePass: true });
+  assert.equal(out1, out2);
+  assert.match(out1, /data-display="0">x\^2 \+ 1<\/span>/);
+  assert.match(out1, /data-display="1">\\frac\{a\}\{b\}<\/span>/);
+  assert.match(out1, /\$5 and \$10/);
+  assert.ok(calls >= 2);
+});

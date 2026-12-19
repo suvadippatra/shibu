@@ -1,5 +1,8 @@
 /* Site-wide preferences, custom font loader (IndexedDB), Manim-style animation helpers, and page transitions */
 
+export const SUITE_LAST_UPDATED = 'December 19, 2026';
+export const SUITE_VERSION = 'v15';
+
 const PREFS_KEY = 'shibu_site_prefs';
 const FONT_DB_NAME = 'shibu_fonts_db';
 const FONT_STORE = 'fonts';
@@ -112,21 +115,97 @@ export async function applyCustomFonts() {
   }
 }
 
-export async function clearExtraCaches() {
+const WM_TEMPLATE_CACHE = 'shibu-wm-template-v1';
+
+export async function clearExtraCaches({ includeTemplates = false } = {}) {
   let deletedCount = 0;
   if ('caches' in window) {
     const keys = await caches.keys();
     for (const k of keys) {
+      if (!includeTemplates && k === WM_TEMPLATE_CACHE) continue;
       if (await caches.delete(k)) deletedCount++;
     }
   }
+  if (includeTemplates) {
+    try { localStorage.removeItem('shibu_offline_enabled'); } catch (_) {}
+    try {
+      if ('serviceWorker' in navigator) {
+        const regs = await navigator.serviceWorker.getRegistrations();
+        for (const r of regs) await r.unregister();
+      }
+    } catch (_) {}
+  } else {
+    try {
+      if ('serviceWorker' in navigator) {
+        const regs = await navigator.serviceWorker.getRegistrations();
+        for (const r of regs) await r.update();
+      }
+    } catch (_) {}
+  }
+  return deletedCount;
+}
+
+function sendSwCacheAll(worker) {
+  return new Promise((resolve) => {
+    if (!worker) return resolve(false);
+    const ch = new MessageChannel();
+    const timer = setTimeout(() => resolve(false), 15000);
+    ch.port1.onmessage = (e) => {
+      clearTimeout(timer);
+      resolve(Boolean(e.data && e.data.ok));
+    };
+    worker.postMessage({ type: 'CACHE_ALL' }, [ch.port2]);
+  });
+}
+
+export async function refreshAppFromServer() {
+  const deleted = await clearExtraCaches({ includeTemplates: false });
+  let updated = false;
+  let recached = false;
+  let offlineEnabled = false;
+  try {
+    offlineEnabled = localStorage.getItem('shibu_offline_enabled') === '1';
+  } catch (_) {}
+
   try {
     if ('serviceWorker' in navigator) {
       const regs = await navigator.serviceWorker.getRegistrations();
-      for (const r of regs) await r.update();
+      for (const reg of regs) {
+        try { await reg.update(); } catch (_) {}
+        const waiting = reg.waiting;
+        if (waiting) {
+          waiting.postMessage({ type: 'SKIP_WAITING' });
+          updated = true;
+        } else if (reg.installing) {
+          updated = true;
+          await new Promise((resolve) => {
+            const w = reg.installing;
+            if (!w) return resolve();
+            const timer = setTimeout(resolve, 2500);
+            w.addEventListener('statechange', () => {
+              if (w.state === 'installed' || w.state === 'activated' || w.state === 'redundant') {
+                clearTimeout(timer);
+                resolve();
+              }
+            });
+          });
+          if (reg.waiting) reg.waiting.postMessage({ type: 'SKIP_WAITING' });
+        }
+      }
+
+      if (offlineEnabled) {
+        let reg = await navigator.serviceWorker.getRegistration();
+        if (!reg) {
+          reg = await navigator.serviceWorker.register('./sw.js');
+        }
+        const worker = reg.active || reg.waiting || reg.installing || navigator.serviceWorker.controller;
+        if (worker) {
+          recached = await sendSwCacheAll(worker);
+        }
+      }
     }
   } catch (_) {}
-  return deletedCount;
+  return { deleted, updated, recached };
 }
 
 /* Manim-like Staggered Whole-Page Reveal (for QPF/CBT Paste & Apply) */
@@ -154,7 +233,7 @@ export function animateLiveReveal(containerEl, prevLen = 0, nextLen = 0) {
     const walker = document.createTreeWalker(containerEl, NodeFilter.SHOW_TEXT, {
       acceptNode(node) {
         if (!node.nodeValue || !node.nodeValue.trim()) return NodeFilter.FILTER_REJECT;
-        if (node.parentElement && node.parentElement.closest('.katex-mathml')) return NodeFilter.FILTER_REJECT;
+        if (node.parentElement && node.parentElement.closest('.katex-mathml, .katex')) return NodeFilter.FILTER_REJECT;
         return NodeFilter.FILTER_ACCEPT;
       }
     });
@@ -176,45 +255,19 @@ export function animateLiveReveal(containerEl, prevLen = 0, nextLen = 0) {
       }
     }
   }
-  // Fallback for math expressions, tables, or bulk edits: animate container subtly
-  containerEl.classList.remove('manim-pop-in');
-  void containerEl.offsetWidth;
-  containerEl.classList.add('manim-pop-in');
+  // Skip forced-reflow container pop on math/bulk typing edits to keep keystrokes fluid
 }
 
-/* Page Open & Close Transition Wiring */
+/* Instant navigation runtime (no blank exit/enter fades) */
 export function initSiteRuntime() {
   const prefs = getSitePrefs();
   applyAnimPref(prefs.animations);
   if (prefs.hasCustomFonts) applyCustomFonts();
 
   if (typeof document === 'undefined') return;
-  const body = document.body;
-  if (body && animationsEnabled()) {
-    body.classList.add('anim-page-enter');
-    body.addEventListener('animationend', () => body.classList.remove('anim-page-enter'), { once: true });
-  }
-
-  // Handle browser back/forward cache restore
   window.addEventListener('pageshow', () => {
-    if (document.body) document.body.classList.remove('anim-page-exit');
-  });
-
-  // Smooth exit animation for internal page navigation
-  document.addEventListener('click', (e) => {
-    if (!animationsEnabled()) return;
-    if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-    const a = e.target.closest('a[href]');
-    if (!a) return;
-    const href = a.getAttribute('href');
-    if (!href || href.startsWith('#') || href.startsWith('mailto:') || href.startsWith('tel:') || a.target === '_blank' || a.hasAttribute('download')) return;
-    try {
-      const url = new URL(href, window.location.href);
-      if (url.origin !== window.location.origin) return;
-      e.preventDefault();
-      document.body.classList.remove('anim-page-enter');
-      document.body.classList.add('anim-page-exit');
-      setTimeout(() => { window.location.href = url.href; }, 135);
-    } catch (_) {}
+    if (document.body) {
+      document.body.classList.remove('anim-page-enter', 'anim-page-exit');
+    }
   });
 }

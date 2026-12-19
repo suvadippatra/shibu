@@ -96,34 +96,48 @@ export function getUnlockedWatermarkDataUrl() {
   return _unlockedDataUrl;
 }
 
-export async function unlockDefaultWatermark(password, fallbackUrl = '../watermark.svg') {
+export async function unlockDefaultWatermarkDetailed(password, fallbackUrl = '../watermark.svg') {
   const cleanPwd = String(password || '').trim();
-  if (!cleanPwd) return false;
+  if (!cleanPwd) return { ok: false, reason: 'empty', svgText: null, dataUrl: null };
 
   if (isVaultEncrypted()) {
+    if (!globalThis.crypto || !globalThis.crypto.subtle) {
+      return { ok: false, reason: 'no-crypto', svgText: null, dataUrl: null };
+    }
     try {
       const svgText = await decryptWatermarkPayload(ENCRYPTED_DEFAULT_WM, cleanPwd);
-      if (!/<svg[\s>]/i.test(svgText)) return false;
+      if (!/<svg[\s>]/i.test(svgText)) {
+        return { ok: false, reason: 'bad-password', svgText: null, dataUrl: null };
+      }
       _unlockedSvgText = svgText;
       _unlockedDataUrl = svgToDataUrl(svgText);
-      return true;
+      return { ok: true, reason: 'ok', svgText: _unlockedSvgText, dataUrl: _unlockedDataUrl };
     } catch (_) {
-      return false;
+      return { ok: false, reason: 'bad-password', svgText: null, dataUrl: null };
     }
   }
 
   // Fallback when watermark.svg has not been sealed yet
   const hash = await sha256Hex(cleanPwd);
-  if (hash !== DEFAULT_WM_HASH) return false;
+  if (hash !== DEFAULT_WM_HASH) {
+    return { ok: false, reason: 'bad-password', svgText: null, dataUrl: null };
+  }
   try {
     const res = await fetch(fallbackUrl);
-    if (!res.ok) return false;
+    if (!res.ok) return { ok: false, reason: 'missing', svgText: null, dataUrl: null };
     const svgText = await res.text();
-    if (!/<svg[\s>]/i.test(svgText)) return false;
+    if (!/<svg[\s>]/i.test(svgText)) {
+      return { ok: false, reason: 'missing', svgText: null, dataUrl: null };
+    }
     _unlockedSvgText = svgText;
     _unlockedDataUrl = svgToDataUrl(svgText);
-    return true;
+    return { ok: true, reason: 'ok', svgText: _unlockedSvgText, dataUrl: _unlockedDataUrl };
   } catch (_) {
-    return false;
+    return { ok: false, reason: 'missing', svgText: null, dataUrl: null };
   }
+}
+
+export async function unlockDefaultWatermark(password, fallbackUrl = '../watermark.svg') {
+  const res = await unlockDefaultWatermarkDetailed(password, fallbackUrl);
+  return Boolean(res && res.ok);
 }

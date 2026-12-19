@@ -3,6 +3,8 @@
 <head>
   <meta charset="UTF-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <meta name="theme-color" content="#080d1a"/>
+  <script>(function(){try{var t=localStorage.getItem('qpm-theme');if(t!=='light'&&t!=='dark')t=(window.matchMedia&&window.matchMedia('(prefers-color-scheme: light)').matches)?'light':'dark';document.documentElement.setAttribute('data-theme',t);document.documentElement.dataset.theme=t;var m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute('content',t==='light'?'#f0f4fc':'#080d1a');}catch(e){}})();</script>
   <title>PDF Watermark — প্রশ্নপত্র Suite</title>
   <link rel="stylesheet" href="./shared/css/fonts.css"/>
   <link rel="stylesheet" href="./shared/css/tokens.css"/>
@@ -42,9 +44,11 @@
           <input type="file" id="file-input" accept=".pdf,application/pdf" hidden/>
         </div>
 
+        <div class="ctrl-row" style="margin-bottom:6px;"><span>Watermark Source</span></div>
         <div class="type-tabs">
           <button type="button" class="type-tab active" data-type="text">🔤 Text</button>
           <button type="button" class="type-tab" data-type="img">🖼️ Image</button>
+          <button type="button" class="type-tab" data-type="template">💾 Template</button>
           <button type="button" class="type-tab" data-type="svg">🔐 Default</button>
         </div>
 
@@ -63,42 +67,70 @@
           <div class="ctrl-group">
             <div class="ctrl-row"><span>Upload Image (PNG, JPG, WebP, SVG)</span></div>
             <input type="file" id="wm-img-file" class="pdf-input" accept="image/*,.svg"/>
+            <div id="wm-img-actions" class="wm-status-card hidden" style="margin-top:8px;">
+              <div class="wm-status-title" id="wm-img-status">No image selected</div>
+              <div class="wm-action-row" style="margin-top:0;">
+                <button type="button" class="btn btn-accent btn-sm" id="wm-save-tpl-btn">💾 Save Template (Offline)</button>
+                <button type="button" class="btn btn-danger btn-sm" id="wm-img-remove">✕ Remove</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="wm-section hidden" id="sec-template">
+          <div class="ctrl-group">
+            <div class="wm-status-card">
+              <div class="wm-status-title" id="wm-tpl-status">No saved watermark template in cache.</div>
+              <div class="drop-zone-hint">Saved in browser cache for offline reuse (clears if site data is wiped).</div>
+              <div class="wm-action-row" style="margin-top:0;">
+                <button type="button" class="btn btn-danger btn-sm hidden" id="wm-del-tpl-btn">🗑️ Delete Saved Template</button>
+              </div>
+            </div>
           </div>
         </div>
 
         <div class="wm-section hidden" id="sec-svg">
           <div class="ctrl-group">
-            <div class="ctrl-row"><span>Default SVG Tint Color</span></div>
-            <input type="color" id="wm-svg-color" class="pdf-color" value="#4f46e5"/>
-            <div class="drop-zone-hint" style="margin-top:6px;">Password required to unlock <code>watermark.svg</code>.</div>
+            <div id="wm-svg-locked" class="wm-status-card">
+              <div class="wm-status-title">Default vector watermark is locked.</div>
+              <div class="wm-action-row" style="margin-top:0;">
+                <button type="button" class="btn btn-primary btn-sm" id="wm-unlock-btn">🔒 Unlock Default Watermark</button>
+              </div>
+            </div>
+            <div id="wm-svg-unlocked" class="hidden">
+              <div class="ctrl-row"><span>Default SVG Tint Color</span></div>
+              <input type="color" id="wm-svg-color" class="pdf-color" value="#4f46e5"/>
+            </div>
           </div>
         </div>
 
-        <div class="ctrl-2col">
-          <div class="ctrl-group">
-            <div class="ctrl-row"><span>X Position</span><span class="ctrl-val" id="val-x">50%</span></div>
-            <input type="range" id="ctrl-x" class="pdf-range" min="0" max="100" value="50"/>
+        <div id="wm-tune-controls">
+          <div class="ctrl-2col">
+            <div class="ctrl-group">
+              <div class="ctrl-row"><span>X Position</span><span class="ctrl-val" id="val-x">50%</span></div>
+              <input type="range" id="ctrl-x" class="pdf-range" min="0" max="100" value="50"/>
+            </div>
+            <div class="ctrl-group">
+              <div class="ctrl-row"><span>Y Position</span><span class="ctrl-val" id="val-y">50%</span></div>
+              <input type="range" id="ctrl-y" class="pdf-range" min="0" max="100" value="50"/>
+            </div>
           </div>
-          <div class="ctrl-group">
-            <div class="ctrl-row"><span>Y Position</span><span class="ctrl-val" id="val-y">50%</span></div>
-            <input type="range" id="ctrl-y" class="pdf-range" min="0" max="100" value="50"/>
-          </div>
-        </div>
 
-        <div class="ctrl-2col">
-          <div class="ctrl-group">
-            <div class="ctrl-row"><span>Scale</span><span class="ctrl-val" id="val-s">1.0x</span></div>
-            <input type="range" id="ctrl-s" class="pdf-range" min="0.3" max="2.5" step="0.1" value="1"/>
+          <div class="ctrl-2col">
+            <div class="ctrl-group">
+              <div class="ctrl-row"><span>Scale</span><span class="ctrl-val" id="val-s">1.0x</span></div>
+              <input type="range" id="ctrl-s" class="pdf-range" min="0.3" max="2.5" step="0.1" value="1"/>
+            </div>
+            <div class="ctrl-group">
+              <div class="ctrl-row"><span>Rotation</span><span class="ctrl-val" id="val-r">-35°</span></div>
+              <input type="range" id="ctrl-r" class="pdf-range" min="-180" max="180" value="-35"/>
+            </div>
           </div>
-          <div class="ctrl-group">
-            <div class="ctrl-row"><span>Rotation</span><span class="ctrl-val" id="val-r">-35°</span></div>
-            <input type="range" id="ctrl-r" class="pdf-range" min="-180" max="180" value="-35"/>
-          </div>
-        </div>
 
-        <div class="ctrl-group">
-          <div class="ctrl-row"><span>Opacity</span><span class="ctrl-val" id="val-o">25%</span></div>
-          <input type="range" id="ctrl-o" class="pdf-range" min="0.05" max="0.9" step="0.05" value="0.25"/>
+          <div class="ctrl-group">
+            <div class="ctrl-row"><span>Opacity</span><span class="ctrl-val" id="val-o">25%</span></div>
+            <input type="range" id="ctrl-o" class="pdf-range" min="0.05" max="0.9" step="0.05" value="0.25"/>
+          </div>
         </div>
 
         <button type="button" class="btn btn-primary" id="apply-btn" style="width:100%;">💧 Apply Watermark to PDF</button>

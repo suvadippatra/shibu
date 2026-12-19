@@ -13,10 +13,21 @@ import {
 let confirmCallback = null;
 let onElevationUpdate = () => {};
 let onScrollToLeft = () => {};
+let onContentChange = () => {};
+let _elevTimer = null;
 
-export function configureEditorCallbacks({ updateElevator, scrollToLeft }) {
+function scheduleElevationUpdate() {
+  clearTimeout(_elevTimer);
+  _elevTimer = setTimeout(() => {
+    _elevTimer = null;
+    onElevationUpdate();
+  }, 160);
+}
+
+export function configureEditorCallbacks({ updateElevator, scrollToLeft, onChange }) {
   if (updateElevator) onElevationUpdate = updateElevator;
   if (scrollToLeft) onScrollToLeft = scrollToLeft;
+  if (onChange) onContentChange = onChange;
 }
 
 export function showConfirm(msg, callback) {
@@ -32,11 +43,19 @@ export function initConfirmModal() {
   });
 }
 
-export function autoResize(el) {
+export function autoResize(el, allowShrink = true) {
   if (!el) return;
-  el.style.height = 'auto';
-  el.style.height = el.scrollHeight + 'px';
-  onElevationUpdate();
+  if (el._resizeRaf) cancelAnimationFrame(el._resizeRaf);
+  el._resizeRaf = requestAnimationFrame(() => {
+    el._resizeRaf = 0;
+    if (allowShrink) {
+      el.style.height = 'auto';
+      el.style.height = el.scrollHeight + 'px';
+    } else if (el.scrollHeight > el.clientHeight) {
+      el.style.height = el.scrollHeight + 'px';
+    }
+    scheduleElevationUpdate();
+  });
 }
 
 export function renderConstantsTable() {
@@ -421,17 +440,22 @@ export function createQuestionBlock(sec, idx, q) {
 
   // Wire all interactions cleanly via addEventListener (safe against quotes/XSS)
   const qTa = div.querySelector('.qblock-textarea');
-  qTa.addEventListener('focus', () => { syncPreviewScroll(sec, idx); autoResize(qTa); });
+  qTa._prevLen = qTa.value.length;
+  qTa.addEventListener('focus', () => { syncPreviewScroll(sec, idx); autoResize(qTa, false); });
   qTa.addEventListener('input', () => {
-    autoResize(qTa);
+    const curLen = qTa.value.length;
+    autoResize(qTa, curLen < (qTa._prevLen || 0));
+    qTa._prevLen = curLen;
     q.text = qTa.value;
     debouncedUpdateSingleQuestionPreview(sec, idx);
+    onContentChange();
   });
 
   const handleTypeChange = (val) => {
     q.type = val;
     refreshQuestionBlock(sec, idx);
     debouncedUpdateSingleQuestionPreview(sec, idx);
+    onContentChange();
   };
   div.querySelector('.qtype-sel-mobile').addEventListener('change', (e) => handleTypeChange(e.target.value));
   div.querySelector('.qtype-sel-desktop').addEventListener('change', (e) => handleTypeChange(e.target.value));
@@ -441,18 +465,23 @@ export function createQuestionBlock(sec, idx, q) {
       q.correct = parseInt(r.value, 10);
       debouncedUpdateSingleQuestionPreview(sec, idx);
       syncPreviewScroll(sec, idx);
+      onContentChange();
     })
   );
 
   div.querySelectorAll('.opt-ta').forEach((ta) => {
     const oi = parseInt(ta.dataset.oi, 10);
-    ta.addEventListener('focus', () => { syncPreviewScroll(sec, idx); autoResize(ta); });
+    ta._prevLen = ta.value.length;
+    ta.addEventListener('focus', () => { syncPreviewScroll(sec, idx); autoResize(ta, false); });
     ta.addEventListener('input', () => {
-      autoResize(ta);
+      const curLen = ta.value.length;
+      autoResize(ta, curLen < (ta._prevLen || 0));
+      ta._prevLen = curLen;
       const rawOpt = q.options[oi] || '';
       const imgMatch = rawOpt.match(/\|\|IMG:(.+?)\|\|/);
       q.options[oi] = ta.value + (imgMatch ? `||IMG:${imgMatch[1]}||` : '');
       debouncedUpdateSingleQuestionPreview(sec, idx);
+      onContentChange();
     });
   });
 

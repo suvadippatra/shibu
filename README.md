@@ -1,6 +1,6 @@
 # Shibu's — প্রশ্নপত্র & CBT Suite
 
-> A browser-based toolkit for creating Bengali and English question papers, building computer-based exams, and working with PDFs. No account or backend is required; your work is processed in the browser.
+> A fast, zero-backend browser toolkit for creating Bengali and English question papers, building computer-based exams, collaborating on an online whiteboard, and working with PDFs. Guests load only the lightweight UI over the network on demand, while opt-in offline mode caches everything locally.
 
 [![Status](https://img.shields.io/badge/status-Active-success)](https://suvadippatra.github.io/shibu/)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
@@ -13,11 +13,12 @@ Use the QP Maker to prepare Bengali or English papers for print or digital use:
 
 - Create MCQ, short-answer, descriptive, and long-answer questions
 - Add labelled diagrams, tables, and images
-- Typeset mathematics and chemistry, including LaTeX-style equations, formulas, symbols, subscripts, and superscripts
+- Typeset mathematics and chemistry, including LaTeX-style equations, formulas, symbols, subscripts, and superscripts (KaTeX loads lazily when math markup appears)
+- Add custom or protected watermarks with a source-first setup, remove uploaded images anytime, or save a reusable watermark template in browser cache for offline reuse
 - Choose Mono, Double, Quad, or Booklet Flow layouts
-- Adjust pagination and answer space, and preview the paper while editing
+- Adjust pagination and answer space, and preview the paper while editing (2-tab **Edit** / **Preview & Settings** layout on mobile)
 - Validate math delimiters and use undo/redo while editing
-- Print or save as PDF, export to ODT, save/import `.qpf`, or convert to CBT format
+- Print or save as PDF, export to ODT (on-demand JSZip), save/import `.qpf`, or convert to CBT format
 
 **Open:** [QP Maker](https://suvadippatra.github.io/shibu/qp/)
 
@@ -27,90 +28,110 @@ Create portable, single-file computer-based exams, including NTA/JEE/NEET-style 
 
 - Organize questions into sections with configurable marks, negative marking, and attempt limits
 - Create MCQ and numerical-answer (NAT) questions
-- Include images, cropped question images, tables, and math
+- Include images, on-demand cropped question images (lazy-loaded Cropper.js), tables, and math
 - Choose from available math rendering modes, including MathML, KaTeX, and HTML fallback
 - Compile a standalone `_Final.html` exam for use online or offline
-- Use the exam timer, scientific calculator, virtual keyboard, dark mode, and printable scorecard
+- Use the exam timer, scientific calculator, virtual keyboard, automatic dark/light theme, and printable scorecard
 - Import and export `.cbt` files and start from a sample exam
 
 **Open:** [CBT Builder](https://suvadippatra.github.io/shibu/cbt/cbt_index.html)
 
+### 🎨 Whiteboard (Draw.Chat)
+
+Sketch diagrams, solve problems visually, or collaborate live inside the suite:
+
+- Embeds the official [Draw.Chat](https://draw.chat/) landing page seamlessly inside the app with a fullscreen toggle and quick reload control
+- Displays an attribution notice during load crediting the Draw.Chat team for their whiteboard platform
+- Requires an active internet connection (live online tool)
+
+**Open:** [Whiteboard](https://suvadippatra.github.io/shibu/whiteboard.html)
+
 ### 📄 Work with PDFs
 
-The PDF utilities run locally in your browser:
+All PDF utilities run locally on your device:
 
-- Add Bengali text, image, or SVG watermarks
+- Add Bengali text, custom image, offline cached template, or protected default vector watermarks with a source-first control flow
 - Merge PDFs and reorder documents
 - Invert PDF colours for dark/night reading
-- Mask selected areas such as headers, footers, or watermark boxes
+- Clean watermarks with **PDF Watermark Cleaner** (detects repeated elements, stamps, and hidden layers, with on-demand local PDF.js **On page** / **Isolated** previews)
 
 **Open:** [Shibu Suite](https://suvadippatra.github.io/shibu/)
 
-### 🌍 Use the Suite
+### 🌍 Suite Features & Performance
 
 - Switch the landing page between Bengali and English
-- Import `.qpf` and `.cbt` files by dropping them on the landing page; paste supported file text as an alternative
-- Resume a recent question-paper draft and optionally reopen the last-used tool
-- Try math and chemistry notation in the live playground
-- Switch between light and dark themes
-- Install the site as a PWA and opt in to caching the suite for offline use
+- **System-Auto Theme:** Defaults to your device OS light/dark theme automatically on every page (`Auto`, `Dark`, and `Light` selector in `settings.html`)
+- **Fast Guest Mode:** First-time visitors load pages directly over the network with no service-worker interception; heavy libraries (`KaTeX`, `Cropper.js`, `JSZip`, `PDF.js`) load only when needed
+- **Opt-In Offline Mode:** Enabling offline caching installs the service worker and stores core assets locally; clicking **Refresh App** in `settings.html` clears stale caches and re-downloads all offline files
+- Import `.qpf` and `.cbt` files by dropping them on the landing page or pasting text
+- Resume recent drafts and manage previously saved items in the **Saved Library** (available when offline mode or app installation is active)
 
 ## 🚀 Getting Started
 
-Open the [Shibu Suite](https://suvadippatra.github.io/shibu/) and choose a tool. Offline use is available after the required site assets have been cached; see [Known Limitations](#known-limitations).
+Open the [Shibu Suite](https://suvadippatra.github.io/shibu/) and choose a tool.
 
-To run a local copy, serve the repository over HTTP (for example, with Python):
+To run locally with Node.js (includes gzip compression and ETag caching):
+
+```bash
+npm start
+```
+
+Or with Python's built-in static server:
 
 ```bash
 python3 -m http.server 8080
 ```
 
-Then open **http://localhost:8080/**. Serving over HTTP is recommended instead of opening the files directly, since the suite uses JavaScript modules and browser features that require a secure context or localhost.
+Then open **http://localhost:3000/** (Node.js) or **http://localhost:8080/** (Python). Serving over HTTP or HTTPS is required for ES modules, Web Crypto watermark unlock, and optional offline service worker caching.
 
-## 📦 Dependencies
+## 📦 Dependencies & Attribution
 
 The application libraries are bundled in `libs/` and `cbt/vendor/`:
 
-| Library | Used for |
+| Library / Service | Used for |
 |---|---|
-| [pdf-lib](https://pdf-lib.js.org/) | PDF editing, merging, and watermark operations |
+| [pdf-lib](https://pdf-lib.js.org/) | PDF editing, merging, watermark cleaning, and watermark operations |
+| [PDF.js](https://mozilla.github.io/pdf.js/) | Local on-demand previews in PDF Watermark Cleaner |
 | [fontkit](https://github.com/foliojs/fontkit) | Embedding Bengali fonts in PDF output |
-| [JSZip](https://stuk.github.io/jszip/) | Creating ODT exports |
-| [KaTeX](https://katex.org/) and auto-render | Typesetting mathematics |
-| [Cropper.js](https://fengyuanchen.github.io/cropperjs/) | Cropping images in the CBT editor |
+| [JSZip](https://stuk.github.io/jszip/) | On-demand ODT document export |
+| [KaTeX](https://katex.org/) and auto-render | On-demand mathematical typesetting |
+| [Cropper.js](https://fengyuanchen.github.io/cropperjs/) | On-demand image cropping in CBT Builder |
+| [Draw.Chat](https://draw.chat/) | Embedded interactive online whiteboard (all rights & copyrights belong to the Draw.Chat team) |
 
-Bengali and Latin fonts are provided in `fonts/`. The QP/CBT editors and PDF tools also use browser-native APIs and project modules; a package manager or build step is not required to use the hosted application.
+Bengali and Latin fonts are provided in `fonts/`.
 
 ## ⚠️ Known Limitations
 
-- **Browser-based processing:** Files are handled in your browser and are not sent to a Shibu backend. Large PDFs or image-heavy exams can use significant memory and may run slowly on lower-powered devices.
-- **Offline access is opt-in:** The landing page's **Enable Offline** control caches the listed suite assets. Offline use requires the site to have been opened online first and the cache operation to finish successfully.
-- **Secure context required for PWA features:** Service workers and installation require HTTPS, or localhost for local use. Opening pages directly with `file://` does not provide the same support.
-- **Export and rendering differences:** Printing, PDF output, fonts, and math layout may vary between browsers. Check the generated output before distributing or printing a paper.
-- **Exam delivery:** The CBT builder creates a browser-based exam file; it does not provide hosted exam administration, candidate accounts, or server-side result collection.
+- **Browser-based processing:** Document and PDF files stay on your device. Very large PDFs or image-heavy exams use more device memory.
+- **Whiteboard requires internet:** The Draw.Chat whiteboard embeds the live online Draw.Chat web application and is not available offline.
+- **Offline cache storage:** Saved watermark templates and offline app assets are stored in browser Cache Storage and IndexedDB; clearing browser site data removes them.
+- **Secure context required for crypto/PWA:** Encrypted default watermark unlocking and service-worker caching require HTTPS or `localhost`.
 
 ## 🧪 Tests
 
-Run the repository's automated tests with Node.js 18 or newer:
+Run the automated test suite with Node.js 18 or newer:
 
 ```bash
 node --test tests/*.mjs
 ```
 
-## Bugs & Feature Request
+## Bugs & Feature Requests
 
-For this you have to [create an issue or request](https://github.com/suvadippatra/shibu/issues/new/choose). Or you can fork this repo if you want to use.
+Please [open an issue or request](https://github.com/suvadippatra/shibu/issues/new/choose), or fork the repository to customize it for your needs.
 
 ## 📁 Repository Contents
 
-- `index.html` — bilingual landing hub, quick import, and math playground
+- `index.html` — bilingual landing hub, quick import, saved library, whiteboard launcher, and math playground
+- `whiteboard.html` — embedded Draw.Chat workspace with fullscreen support and attribution overlay
+- `settings.html` — Auto/Dark/Light theme control, full Refresh App cache renewal, and separate data resets
+- `server.js` — lightweight static Node.js server with gzip compression and ETag support
 - `qp/` — question-paper editor, renderer, and export modules
 - `cbt/` — CBT editor, parser, compiler, and exam runtime
-- `pdf/` — PDF utility modules
-- `shared/` — shared styles and browser modules
+- `pdf/` — PDF utility modules including watermark adder, cleaner engine, and PDF.js previewer
+- `shared/` — shared styles, lazy loaders, watermark template Cache Storage helper, math pipeline, and IndexedDB library store
 - `libs/` — bundled third-party browser libraries
 - `fonts/` — Bengali and Latin font files
-- `tests/` — automated tests
+- `tests/` — automated unit tests
 
 ## 📄 License
 
@@ -120,10 +141,10 @@ This project is released under the [MIT License](LICENSE).
 
 <div align="center">
 
-Made for Bengali and English texts. This website is vive coded: ideas are taken from real life problems, UI is designed manually.
+Made for Bengali and English question papers and assessments.
 
-**[Open QSuite](https://suvadippatra.github.io/shibu/)**
+**[Open Shibu Suite](https://suvadippatra.github.io/shibu/)**
 
-*Last updated: November 26, 2026*
+*Last updated: December 19, 2026*
 
 </div>

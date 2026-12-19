@@ -1,11 +1,26 @@
 /* CBT Maker Live Preview Renderer & Scroll Sync */
 import { $, esc } from '../../shared/js/dom.js';
+import { hasMathMarkup, loadKatex } from '../../shared/js/lazy-loaders.js';
 import { formatContent, stripMarkupLength, findUnmatchedMathTokens } from '../../shared/js/math-pipeline.js';
-import { animateLiveReveal } from '../../shared/js/site-prefs.js';
 import { appState, uiState } from './cbt-state.js';
 
 const granularTimeouts = {};
 let globalPreviewTimeout = null;
+let katexLoading = false;
+
+function ensureCbtKatexLoaded(texts) {
+  if (appState.mathMode !== 'LATEX' || globalThis.katex || katexLoading) return;
+  if (!texts.some((t) => hasMathMarkup(t))) return;
+  katexLoading = true;
+  loadKatex({ withAutoRender: false })
+    .then(() => {
+      katexLoading = false;
+      if (uiState.previewIsVisible) renderAllPreviews();
+    })
+    .catch(() => {
+      katexLoading = false;
+    });
+}
 
 export function renderPreviewTabs() {
   const tabsContainer = $('previewTabs');
@@ -34,8 +49,9 @@ export function renderPreviewTabs() {
 }
 
 export function generateSinglePreviewHTML(sec, idx, q) {
-  const processedText = formatContent(q.text, appState.renderEngine, appState.mathMode, globalThis.katex);
-  const processedTable = q.table ? formatContent(q.table, appState.renderEngine, appState.mathMode, globalThis.katex) : '';
+  const pvOpts = { singlePass: true };
+  const processedText = formatContent(q.text, appState.renderEngine, appState.mathMode, globalThis.katex, pvOpts);
+  const processedTable = q.table ? formatContent(q.table, appState.renderEngine, appState.mathMode, globalThis.katex, pvOpts) : '';
   const mathIssues = appState.mathMode === 'LATEX' ? findUnmatchedMathTokens([q.text, ...(q.options || [])].join(' ')) : [];
   if ([q.text, q.table, ...(q.options || [])].some((s) => String(s || '').includes('<§>'))) {
     mathIssues.unshift('Illegible OCR marker (<§>) — verify text');
@@ -69,7 +85,7 @@ export function generateSinglePreviewHTML(sec, idx, q) {
         optImgSrc = imgMatch[1];
         rawOpt = rawOpt.replace(imgMatch[0], '');
       }
-      const safeOpt = formatContent(rawOpt, appState.renderEngine, appState.mathMode, globalThis.katex);
+      const safeOpt = formatContent(rawOpt, appState.renderEngine, appState.mathMode, globalThis.katex, pvOpts);
       const visLen = stripMarkupLength(rawOpt);
       const optLength = visLen > 100 ? 'long' : visLen > 50 ? 'medium' : 'short';
 
@@ -92,6 +108,7 @@ export function generateSinglePreviewHTML(sec, idx, q) {
 }
 
 function runAutoRenderIfNeeded(container) {
+  if (globalThis.katex) return;
   if (
     appState.mathMode === 'LATEX' &&
     (appState.renderEngine === 'KATEX_ONLINE' || appState.renderEngine === 'KATEX_LOCAL') &&
@@ -117,30 +134,19 @@ export function updateSingleQuestionPreview(sec, idx) {
   const q = appState.questionsBySection[sec]?.[idx];
   if (!qBox || !q) return;
 
-  const prevLen = (qBox.textContent || '').length;
   qBox.innerHTML = generateSinglePreviewHTML(sec, idx, q);
   runAutoRenderIfNeeded(qBox);
-  const nextLen = (qBox.textContent || '').length;
-  if (prevLen > 0 && prevLen !== nextLen) {
-    animateLiveReveal(qBox, prevLen, nextLen);
-  }
+  ensureCbtKatexLoaded([q.text, q.table, ...(q.options || [])]);
 }
 
-const _lastGranularTs = {};
 export function debouncedUpdateSingleQuestionPreview(sec, idx) {
   if (!uiState.previewIsVisible) return;
   const key = `${sec}-${idx}`;
-  const now = performance.now();
   if (granularTimeouts[key]) clearTimeout(granularTimeouts[key]);
-  if (!_lastGranularTs[key] || now - _lastGranularTs[key] >= 60) {
-    _lastGranularTs[key] = now;
-    requestAnimationFrame(() => updateSingleQuestionPreview(sec, idx));
-    return;
-  }
   granularTimeouts[key] = setTimeout(() => {
-    _lastGranularTs[key] = performance.now();
+    delete granularTimeouts[key];
     updateSingleQuestionPreview(sec, idx);
-  }, 60);
+  }, 140);
 }
 
 export function renderAllPreviews() {
@@ -159,6 +165,7 @@ export function renderAllPreviews() {
   });
   area.innerHTML = html;
   runAutoRenderIfNeeded(area);
+  ensureCbtKatexLoaded(qs.flatMap((q) => [q.text, q.table, ...(q.options || [])]));
 }
 
 export function debouncedRenderAllPreviews() {

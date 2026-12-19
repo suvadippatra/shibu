@@ -1,7 +1,7 @@
 /* ODT Document Exporter with Readable Math/Chem Conversion & Embedded Images */
 import { uid, safeDownload, toast } from '../shared/js/dom.js';
-import { SYM, findClosingBracket } from '../shared/js/math-pipeline.js';
-import { S, BN_O, EN_O, bn, sl, exFname, getActiveOrient, stripLeadingQNum } from './state.js';
+import { SYM, findClosingBracket, stripMarkupLength } from '../shared/js/math-pipeline.js';
+import { S, BN_O, EN_O, bn, sl, isBnLabels, exFname, getActiveOrient, getPageDims, resolveAssetDataUrl, stripLeadingQNum } from './state.js';
 
 function xmlEsc(s) {
   if (!s && s !== 0) return '';
@@ -78,10 +78,18 @@ function textToOdtXml(rawText) {
         continue;
       }
     }
+    if (str[i] === '\\' && str[i + 1] === '*' && str[i + 2] === '*') { out += '@@ODT_DBLSTAR@@'; i += 3; continue; }
+    if (str[i] === '\\' && str[i + 1] === '*') { out += '@@ODT_STAR@@'; i += 2; continue; }
+    if (str[i] === '\\' && str[i + 1] === '_') { out += '@@ODT_USCORE@@'; i += 2; continue; }
     out += xmlEsc(str[i]);
     i++;
   }
-  return out;
+  out = out.replace(/(^|[^\w*])\*\*([^\s*](?:[^\n*]*?[^\s*])?)\*\*(?=[^\w*]|$)/g, '$1<text:span text:style-name="BoldSpan">$2</text:span>');
+  out = out.replace(/(^|[^\w_])_([^\s_](?:[^\n_]*?[^\s_])?)_(?=[^\w_]|$)/g, '$1<text:span text:style-name="Italic">$2</text:span>');
+  return out
+    .replace(/@@ODT_DBLSTAR@@/g, '**')
+    .replace(/@@ODT_STAR@@/g, '*')
+    .replace(/@@ODT_USCORE@@/g, '_');
 }
 
 function dataUrlToZipEntry(dataUrl, picIdx) {
@@ -101,8 +109,8 @@ export async function exportODT() {
   toast('Building ODT…', 'info', 6000);
 
   const TAB1 = '3.00cm', TAB2 = '6.50cm', TAB3 = '10.00cm';
-  const isBn = S.paperLang !== 'full-en';
-  const numF = (n) => (isBn ? bn(n) : String(n));
+  const bnLbl = isBnLabels();
+  const numF = (n) => bn(n);
 
   const z = new globalThis.JSZip();
   z.file('mimetype', 'application/vnd.oasis.opendocument.text');
@@ -122,13 +130,15 @@ export async function exportODT() {
   };
 
   const isPortrait = getActiveOrient() === 'portrait';
-  const pagePropStr = isPortrait
-    ? `fo:page-width="21cm" fo:page-height="29.7cm" style:print-orientation="portrait"`
-    : `fo:page-width="29.7cm" fo:page-height="21cm" style:print-orientation="landscape"`;
+  const dims = getPageDims(isPortrait);
+  const activeFs = S.autoFit ? S.autoFit.fontSize : S.fontSize;
+  const activeLh = S.autoFit ? S.autoFit.lineHeight : S.lineHeight;
+  const activeMg = S.autoFit ? S.autoFit.margin : S.margin;
+  const pagePropStr = `fo:page-width="${(dims.w / 10).toFixed(2)}cm" fo:page-height="${(dims.h / 10).toFixed(2)}cm" style:print-orientation="${isPortrait ? 'portrait' : 'landscape'}"`;
 
   z.file(
     'styles.xml',
-    `<?xml version="1.0" encoding="UTF-8"?><office:document-styles xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0" office:version="1.3"><office:automatic-styles><style:page-layout style:name="pm1"><style:page-layout-properties ${pagePropStr} fo:margin-top="${S.margin}cm" fo:margin-bottom="${S.margin}cm" fo:margin-left="${S.margin}cm" fo:margin-right="${S.margin}cm"/></style:page-layout></office:automatic-styles><office:master-styles><style:master-page style:name="Standard" style:page-layout-name="pm1"/></office:master-styles></office:document-styles>`
+    `<?xml version="1.0" encoding="UTF-8"?><office:document-styles xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0" office:version="1.3"><office:automatic-styles><style:page-layout style:name="pm1"><style:page-layout-properties ${pagePropStr} fo:margin-top="${activeMg}cm" fo:margin-bottom="${activeMg}cm" fo:margin-left="${activeMg}cm" fo:margin-right="${activeMg}cm"/></style:page-layout></office:automatic-styles><office:master-styles><style:master-page style:name="Standard" style:page-layout-name="pm1"/></office:master-styles></office:document-styles>`
   );
 
   let body = '';
@@ -137,12 +147,17 @@ export async function exportODT() {
   const center = (txt) => p(xmlEsc(txt), 'Center');
 
   body += center(S.topTitle);
-  const fmLabel = isBn ? 'পূর্ণমান' : 'Full Marks';
-  const timeLabel = isBn ? 'সময়' : 'Time';
-  const timeUnit = isBn ? 'মিনিট' : 'min';
+  const fmLabel = bnLbl ? 'পূর্ণমান' : 'Full Marks';
+  const timeLabel = bnLbl ? 'সময়' : 'Time';
+  const timeUnit = bnLbl ? 'মিনিট' : 'min';
+  const classLabel = bnLbl ? 'শ্রেণি' : 'Class';
+  const subjectLabel = bnLbl ? 'বিষয়' : 'Subject';
+  const midParts = [];
+  if (S.klass) midParts.push(`${classLabel}: ${S.klass}`);
+  if (S.subject) midParts.push(`${subjectLabel}: ${S.subject}`);
 
   body += p(
-    `<text:span text:style-name="InfoLeft">${xmlEsc(fmLabel)}: ${xmlEsc(numF(S.fullMarks))}</text:span><text:tab/>${xmlEsc(S.klass ? 'শ্রেণি: ' + S.klass : '')} — ${xmlEsc(S.subject)}<text:tab/>${xmlEsc(timeLabel)}: ${xmlEsc(numF(S.time))} ${xmlEsc(timeUnit)}`,
+    `<text:span text:style-name="InfoLeft">${xmlEsc(fmLabel)}: ${xmlEsc(numF(S.fullMarks))}</text:span><text:tab/>${xmlEsc(midParts.join(' | '))}<text:tab/>${xmlEsc(timeLabel)}: ${xmlEsc(numF(S.time))} ${xmlEsc(timeUnit)}`,
     'InfoRow'
   );
   if (S.inst) body += p(`<text:span text:style-name="Italic">${xmlEsc(S.inst)}</text:span>`, 'Body');
@@ -154,33 +169,36 @@ export async function exportODT() {
       actualCount++;
       if (sec.questions[i].isOrNext) i++;
     }
-    const countedQ = sec.answerAny && sec.answerAny < actualCount ? sec.answerAny : actualCount;
+    const countedQ = sec.answerAny && sec.answerAny <= actualCount ? sec.answerAny : actualCount;
     const tot = (sec.mpq || 0) * countedQ;
-    const prefix = isBn ? `বিভাগ '${L}'` : `Section '${L}'`;
-    const secNumPrefix = isBn ? `${numF(idx + 1)}.` : `${idx + 1}.`;
-    const mf = isBn ? `${numF(sec.mpq)} × ${numF(countedQ)} = ${numF(tot)}` : `${sec.mpq} × ${countedQ} = ${tot}`;
+    const prefix = bnLbl ? `বিভাগ '${L}'` : `Section '${L}'`;
+    const secNumPrefix = `${numF(idx + 1)}.`;
+    const anyNote = sec.answerAny
+      ? (bnLbl ? ` (যেকোনো ${numF(sec.answerAny)}টি)` : ` (any ${numF(sec.answerAny)})`)
+      : '';
+    const mf = `${numF(sec.mpq)} × ${numF(countedQ)} = ${numF(tot)}`;
 
     body += center(prefix);
-    body += p(`<text:span text:style-name="BoldSpan">${xmlEsc(secNumPrefix)} ${xmlEsc(sec.heading)}</text:span><text:tab/>${xmlEsc(mf)}`, 'SecRow');
+    body += p(`<text:span text:style-name="BoldSpan">${xmlEsc(secNumPrefix)} ${xmlEsc(sec.heading)}${xmlEsc(anyNote)}</text:span><text:tab/>${xmlEsc(mf)}`, 'SecRow');
 
     let qCounter = 1;
     sec.questions.forEach((q, qi) => {
       const isOrChild = qi > 0 && sec.questions[qi - 1].isOrNext;
-      const numStr = isBn ? `${numF(qCounter)})` : `${qCounter})`;
+      const numStr = `${numF(qCounter)})`;
       const prefixStr = isOrChild ? '   ' : `${numStr} `;
       body += para(xmlEsc(prefixStr) + textToOdtXml(stripLeadingQNum(q.text)));
 
       if (sec.type === 'mcq') {
         const ls = sec.os === 'en' ? EN_O : BN_O;
-        const opts = q.options.slice(0, 4);
-        const maxLen = Math.max(0, ...opts.map((o) => o.length));
+        const opts = (q.options || ['', '', '', '']).slice(0, 4);
+        const maxLen = Math.max(0, ...opts.map((o) => stripMarkupLength(o)));
         if (maxLen <= 25) {
           body += p(opts.map((o, i) => `(${xmlEsc(ls[i])}) ${textToOdtXml(o)}`).join('<text:tab/>'), 'MCQOpts');
         } else {
           body += p(`(${xmlEsc(ls[0])}) ${textToOdtXml(opts[0])}<text:tab/>(${xmlEsc(ls[1])}) ${textToOdtXml(opts[1])}`, 'MCQOpts');
           body += p(`(${xmlEsc(ls[2])}) ${textToOdtXml(opts[2])}<text:tab/>(${xmlEsc(ls[3])}) ${textToOdtXml(opts[3])}`, 'MCQOpts');
         }
-        if (q.img) body += embedImageXml(q.img, 5);
+        if (q.img) body += embedImageXml(resolveAssetDataUrl(q.img), 5);
       }
 
       (q.extra || []).forEach((ex) => {
@@ -197,11 +215,11 @@ export async function exportODT() {
           });
           body += `</table:table>`;
         } else if (ex.type === 'image' && ex.data) {
-          body += embedImageXml(ex.data, 6);
+          body += embedImageXml(resolveAssetDataUrl(ex.data), 6);
         } else if (ex.type === 'diagram' && ex.png) {
-          body += embedImageXml(ex.png, 6);
+          body += embedImageXml(resolveAssetDataUrl(ex.png), 6);
         } else if (ex.type === 'labeled') {
-          if (ex.data) body += embedImageXml(ex.data, 6);
+          if (ex.data) body += embedImageXml(resolveAssetDataUrl(ex.data), 6);
           if (ex.pointers?.length) {
             body += para(ex.pointers.map((pt) => `${xmlEsc(pt.label || '?')}) ________`).join('   '));
           }
@@ -209,7 +227,7 @@ export async function exportODT() {
       });
 
       if (q.isOrNext && qi < sec.questions.length - 1) {
-        body += center(isBn ? 'অথবা' : 'OR');
+        body += center(bnLbl ? 'অথবা' : 'OR');
       }
       if (!q.isOrNext) qCounter++;
     });
@@ -223,7 +241,7 @@ export async function exportODT() {
   const TAB_STYLE = `<style:tab-stops><style:tab-stop style:position="${TAB1}" style:type="left"/><style:tab-stop style:position="${TAB2}" style:type="left"/><style:tab-stop style:position="${TAB3}" style:type="left"/></style:tab-stops>`;
   z.file(
     'content.xml',
-    `<?xml version="1.0" encoding="UTF-8"?><office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0" xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0" xmlns:xlink="http://www.w3.org/1999/xlink" office:version="1.3"><office:automatic-styles><style:style style:name="Center" style:family="paragraph"><style:paragraph-properties fo:text-align="center" fo:margin-bottom="0.08cm"/><style:text-properties fo:font-size="${S.fontSize}pt" fo:font-weight="bold" fo:font-family="DM Serif Text,Tiro Bangla,serif"/></style:style><style:style style:name="InfoRow" style:family="paragraph"><style:paragraph-properties fo:text-align="justify" fo:margin-bottom="0.08cm">${TAB_STYLE}</style:paragraph-properties><style:text-properties fo:font-size="${S.fontSize}pt" fo:font-family="DM Serif Text,Tiro Bangla,serif"/></style:style><style:style style:name="SecHeading" style:family="paragraph"><style:paragraph-properties fo:text-align="center" fo:margin-top="0.12cm" fo:margin-bottom="0.04cm"/><style:text-properties fo:font-size="${S.fontSize}pt" fo:font-weight="bold" fo:font-family="Tiro Bangla,serif"/></style:style><style:style style:name="SecRow" style:family="paragraph"><style:paragraph-properties fo:margin-bottom="0.04cm">${TAB_STYLE}</style:paragraph-properties><style:text-properties fo:font-size="${S.fontSize}pt" fo:font-weight="bold" fo:font-family="Tiro Bangla,serif"/></style:style><style:style style:name="Body" style:family="paragraph"><style:paragraph-properties fo:margin-bottom="0.06cm" fo:text-align="justify" fo:line-height="${Math.round(S.lineHeight * 100)}%"/><style:text-properties fo:font-size="${S.fontSize}pt" fo:font-family="Tiro Bangla,serif"/></style:style><style:style style:name="MCQOpts" style:family="paragraph"><style:paragraph-properties fo:text-align="center" fo:margin-bottom="0.05cm">${TAB_STYLE}</style:paragraph-properties><style:text-properties fo:font-size="${S.fontSize}pt" fo:font-family="Tiro Bangla,serif"/></style:style><style:style style:name="Italic" style:family="text"><style:text-properties fo:font-style="italic"/></style:style><style:style style:name="BoldSpan" style:family="text"><style:text-properties fo:font-weight="bold"/></style:style><style:style style:name="InfoLeft" style:family="text"><style:text-properties fo:font-weight="bold"/></style:style><style:style style:name="SubSpan" style:family="text"><style:text-properties style:text-position="sub 58%"/></style:style><style:style style:name="SupSpan" style:family="text"><style:text-properties style:text-position="super 58%"/></style:style></office:automatic-styles><office:body><office:text>\n${body}</office:text></office:body></office:document-content>`
+    `<?xml version="1.0" encoding="UTF-8"?><office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0" xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0" xmlns:xlink="http://www.w3.org/1999/xlink" office:version="1.3"><office:automatic-styles><style:style style:name="Center" style:family="paragraph"><style:paragraph-properties fo:text-align="center" fo:margin-bottom="0.08cm"/><style:text-properties fo:font-size="${activeFs}pt" fo:font-weight="bold" fo:font-family="DM Serif Text,Tiro Bangla,serif"/></style:style><style:style style:name="InfoRow" style:family="paragraph"><style:paragraph-properties fo:text-align="justify" fo:margin-bottom="0.08cm">${TAB_STYLE}</style:paragraph-properties><style:text-properties fo:font-size="${activeFs}pt" fo:font-family="DM Serif Text,Tiro Bangla,serif"/></style:style><style:style style:name="SecHeading" style:family="paragraph"><style:paragraph-properties fo:text-align="center" fo:margin-top="0.12cm" fo:margin-bottom="0.04cm"/><style:text-properties fo:font-size="${activeFs}pt" fo:font-weight="bold" fo:font-family="Tiro Bangla,serif"/></style:style><style:style style:name="SecRow" style:family="paragraph"><style:paragraph-properties fo:margin-bottom="0.04cm">${TAB_STYLE}</style:paragraph-properties><style:text-properties fo:font-size="${activeFs}pt" fo:font-weight="bold" fo:font-family="Tiro Bangla,serif"/></style:style><style:style style:name="Body" style:family="paragraph"><style:paragraph-properties fo:margin-bottom="0.06cm" fo:text-align="justify" fo:line-height="${Math.round(activeLh * 100)}%"/><style:text-properties fo:font-size="${activeFs}pt" fo:font-family="Tiro Bangla,serif"/></style:style><style:style style:name="MCQOpts" style:family="paragraph"><style:paragraph-properties fo:text-align="center" fo:margin-bottom="0.05cm">${TAB_STYLE}</style:paragraph-properties><style:text-properties fo:font-size="${activeFs}pt" fo:font-family="Tiro Bangla,serif"/></style:style><style:style style:name="Italic" style:family="text"><style:text-properties fo:font-style="italic"/></style:style><style:style style:name="BoldSpan" style:family="text"><style:text-properties fo:font-weight="bold"/></style:style><style:style style:name="InfoLeft" style:family="text"><style:text-properties fo:font-weight="bold"/></style:style><style:style style:name="SubSpan" style:family="text"><style:text-properties style:text-position="sub 58%"/></style:style><style:style style:name="SupSpan" style:family="text"><style:text-properties style:text-position="super 58%"/></style:style></office:automatic-styles><office:body><office:text>\n${body}</office:text></office:body></office:document-content>`
   );
 
   const blob = await z.generateAsync({ type: 'blob', mimeType: 'application/vnd.oasis.opendocument.text', compression: 'DEFLATE' });

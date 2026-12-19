@@ -1,5 +1,6 @@
 /* CBT Maker Media Helpers: Cropper.js, Filters, SVG/GIF Original Mode, Table Editor & 20s Lazy Image Flush */
 import { $, $$, esc } from '../../shared/js/dom.js';
+import { loadCropper } from '../../shared/js/lazy-loaders.js';
 import { sanitizeHtmlFragment } from '../../shared/js/math-pipeline.js';
 import { appState, uiState, showToast } from './cbt-state.js';
 import { debouncedUpdateSingleQuestionPreview } from './cbt-preview.js';
@@ -101,8 +102,10 @@ export function removeImage(sec, idx) {
   onUpdateMissingAlerts();
 }
 
-function openCropModalWithData(imgSrc, file) {
+async function openCropModalWithData(imgSrc, file) {
   $('cropImage').src = imgSrc;
+  $('liveCropPreviewImg').src = imgSrc;
+  currentCropBase64 = imgSrc;
   openModal('cropModal');
   $('compSlider').value = 80;
   $('compLabel').innerText = 80;
@@ -119,7 +122,16 @@ function openCropModalWithData(imgSrc, file) {
   const vNotice = $('vectorNotice');
   if (vNotice) vNotice.style.display = isVectorOrAnim ? 'block' : 'none';
 
-  if (cropperInstance) cropperInstance.destroy();
+  if (cropperInstance) {
+    cropperInstance.destroy();
+    cropperInstance = null;
+  }
+
+  try {
+    await loadCropper();
+  } catch (_) {}
+
+  if (!$('cropModal')?.classList.contains('active')) return;
   if (typeof globalThis.Cropper !== 'undefined') {
     cropperInstance = new globalThis.Cropper($('cropImage'), {
       viewMode: 1,
@@ -131,9 +143,6 @@ function openCropModalWithData(imgSrc, file) {
         cropTimeout = setTimeout(triggerCropPreview, 50);
       }
     });
-  } else {
-    $('liveCropPreviewImg').src = imgSrc;
-    currentCropBase64 = imgSrc;
   }
 }
 

@@ -1,9 +1,10 @@
-const CACHE_NAME = 'shibu-suite-v10';
+const CACHE_NAME = 'shibu-suite-v15';
 
 const CORE_ASSETS = [
   './',
   './index.html',
   './settings.html',
+  './whiteboard.html',
   './manifest.webmanifest',
   './logo.png',
   './shared/css/fonts.css',
@@ -13,7 +14,10 @@ const CORE_ASSETS = [
   './shared/js/site-prefs.js',
   './shared/js/math-pipeline.js',
   './shared/js/math-builder.js',
+  './shared/js/lazy-loaders.js',
+  './shared/js/wm-template-store.js',
   './shared/js/watermark-vault.js',
+  './shared/js/library-store.js',
   './fonts/TiroBangla.woff2',
   './fonts/TiroBangla-Italic.woff2',
   './fonts/DMSerifText.woff2',
@@ -40,17 +44,21 @@ const CORE_ASSETS = [
   './add-watermark.html',
   './pdf-merge.html',
   './pdf-colour-invert.html',
-  './pdf-watermark-detect.html',
+  './pdf-watermark-clean.html',
   './pdf/pdf-tools.css',
   './pdf/watermark.js',
   './pdf/merge.js',
   './pdf/invert.js',
-  './pdf/redact.js',
+  './pdf/watermark-engine.js',
+  './pdf/watermark-preview.js',
+  './pdf/watermark-clean.js',
   './libs/katex.min.css',
   './libs/katex.min.js',
   './libs/auto-render.min.js',
   './libs/jszip.min.js',
   './libs/pdf-lib.min.js',
+  './libs/pdf.min.mjs',
+  './libs/pdf.worker.min.mjs',
   './libs/fontkit.umd.min.js'
 ];
 
@@ -61,14 +69,23 @@ self.addEventListener('install', () => {
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys().then((keys) =>
-      Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
+      Promise.all(
+        keys
+          .filter((k) => k !== CACHE_NAME && k !== 'shibu-wm-template-v1')
+          .map((k) => caches.delete(k))
+      )
     )
   );
   self.clients.claim();
 });
 
 self.addEventListener('message', (event) => {
-  if (event.data && event.data.type === 'CACHE_ALL') {
+  if (!event.data) return;
+  if (event.data.type === 'SKIP_WAITING') {
+    self.skipWaiting();
+    return;
+  }
+  if (event.data.type === 'CACHE_ALL') {
     event.waitUntil(
       caches.open(CACHE_NAME)
         .then((cache) => cache.addAll(CORE_ASSETS))

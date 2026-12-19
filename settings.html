@@ -4,6 +4,7 @@
   <meta charset="UTF-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
   <meta name="theme-color" content="#080d1a"/>
+  <script>(function(){try{var p=localStorage.getItem('qpm-theme');var t=(p==='light'||p==='dark')?p:(window.matchMedia&&window.matchMedia('(prefers-color-scheme: light)').matches?'light':'dark');document.documentElement.setAttribute('data-theme',t);document.documentElement.dataset.theme=t;var m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute('content',t==='light'?'#f0f4fc':'#080d1a');}catch(e){}})();</script>
   <title>Settings — প্রশ্নপত্র &amp; CBT Suite</title>
   <link rel="icon" href="./logo.png" type="image/png"/>
   <link rel="stylesheet" href="./shared/css/fonts.css"/>
@@ -22,23 +23,23 @@
       width: 100%;
       max-width: 820px;
       margin: 0 auto;
-      padding: 20px 16px 48px;
+      padding: 14px 14px 36px;
       display: flex;
       flex-direction: column;
-      gap: 16px;
+      gap: 12px;
     }
     .s-card {
       background: var(--bg1);
       border: 1px solid var(--border);
-      border-radius: 14px;
-      padding: 18px;
+      border-radius: 16px;
+      padding: 14px 16px;
       display: flex;
       flex-direction: column;
-      gap: 14px;
+      gap: 10px;
       box-shadow: var(--shadow3);
     }
     .s-card h2 {
-      font-size: 15px;
+      font-size: 14px;
       font-weight: 800;
       display: flex;
       align-items: center;
@@ -48,30 +49,35 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 14px;
+      gap: 12px;
       flex-wrap: wrap;
-      padding-top: 10px;
+      padding-top: 9px;
       border-top: 1px solid var(--border);
     }
     .s-row:first-of-type { border-top: none; padding-top: 0; }
     .s-meta { flex: 1; min-width: 210px; }
-    .s-label { font-size: 13px; font-weight: 700; color: var(--t1); }
-    .s-desc { font-size: 11.5px; color: var(--t2); margin-top: 2px; line-height: 1.45; }
+    .s-label { font-size: 12.5px; font-weight: 700; color: var(--t1); }
+    .s-desc { font-size: 11px; color: var(--t2); margin-top: 2px; line-height: 1.4; }
+    .s-updated-meta {
+      font-size: 11px;
+      color: var(--t3);
+      margin-top: 3px;
+    }
     .seg-group {
       display: inline-flex;
       background: var(--bg2);
       border: 1px solid var(--border2);
-      border-radius: 8px;
+      border-radius: 999px;
       padding: 3px;
-      gap: 3px;
+      gap: 2px;
     }
     .seg-btn {
-      padding: 6px 12px;
+      padding: 5px 12px;
       border: none;
-      border-radius: 6px;
+      border-radius: 999px;
       background: transparent;
       color: var(--t2);
-      font-size: 12px;
+      font-size: 11.5px;
       font-weight: 700;
       cursor: pointer;
     }
@@ -136,10 +142,11 @@
       <h2>🎨 Appearance &amp; Workspace</h2>
       <div class="s-row">
         <div class="s-meta">
-          <div class="s-label">Color Theme (Dark / Light Mode)</div>
-          <div class="s-desc">Applies across Home Hub, QP Maker, CBT Builder, and PDF Tools.</div>
+          <div class="s-label">Color Theme (Auto / Dark / Light)</div>
+          <div class="s-desc">Auto follows your device theme across Home Hub, QP Maker, CBT Builder, Whiteboard, and PDF Tools.</div>
         </div>
         <div class="seg-group">
+          <button type="button" class="seg-btn" id="th-auto">🌗 Auto</button>
           <button type="button" class="seg-btn" id="th-dark">🌙 Dark</button>
           <button type="button" class="seg-btn" id="th-light">☀️ Light</button>
         </div>
@@ -224,22 +231,51 @@
       </div>
     </section>
 
-    <!-- Cache & Storage -->
+    <!-- Cache, Updates & Storage -->
     <section class="s-card">
-      <h2>🧹 Cache &amp; Storage</h2>
+      <h2>🔄 Updates, Cache &amp; Storage</h2>
       <div class="s-row">
         <div class="s-meta">
-          <div class="s-label">Clear Extra Cache</div>
-          <div class="s-desc" id="cache-info-txt">Removes Service Worker offline caches &amp; forces fresh assets without deleting your saved drafts.</div>
+          <div class="s-label">Refresh App &amp; Check for Updates</div>
+          <div class="s-desc" id="refresh-status-txt">Clears outdated offline caches, checks for the latest version, and reloads (helpful since pull-to-refresh is disabled).</div>
+          <div class="s-updated-meta">Last updated: <span id="site-last-updated">December 19, 2026</span></div>
         </div>
-        <button type="button" class="btn btn-ghost btn-sm" id="btn-clear-cache">🧹 Clear Extra Cache</button>
+        <button type="button" class="btn btn-primary btn-sm" id="btn-refresh-app">🔄 Refresh App</button>
       </div>
       <div class="s-row">
         <div class="s-meta">
-          <div class="s-label">Reset All Site Settings</div>
-          <div class="s-desc">Restores default theme, animations ON, and clears custom uploaded fonts.</div>
+          <div class="s-label">Clear Extra Cache</div>
+          <div class="s-desc" id="cache-info-txt">Removes Service Worker offline caches &amp; forces fresh assets without deleting your saved drafts or library.</div>
         </div>
-        <button type="button" class="btn btn-danger btn-sm" id="btn-reset-all">↺ Reset Settings</button>
+        <button type="button" class="btn btn-ghost btn-sm" id="btn-clear-cache">🧹 Clear Cache</button>
+      </div>
+      <div class="s-row">
+        <div class="s-meta">
+          <div class="s-label">Reset Saved Drafts &amp; Library</div>
+          <div class="s-desc" id="drafts-info-txt">Deletes auto-saved drafts, pending imports, and your Saved QP &amp; CBT Library without changing theme or preferences.</div>
+        </div>
+        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+          <button type="button" class="btn btn-danger btn-sm" id="btn-reset-drafts">🗑 Reset Drafts</button>
+          <div class="inline-confirm" id="confirm-reset-drafts" style="display:none;">
+            <span class="inline-confirm-msg">Clear all drafts &amp; saved items?</span>
+            <button type="button" class="btn btn-danger-solid btn-xs" id="confirm-reset-drafts-yes">Confirm</button>
+            <button type="button" class="btn btn-ghost btn-xs" id="confirm-reset-drafts-no">Cancel</button>
+          </div>
+        </div>
+      </div>
+      <div class="s-row">
+        <div class="s-meta">
+          <div class="s-label">Reset Site Settings</div>
+          <div class="s-desc">Restores default theme, language, animations ON, auto-open OFF, and custom fonts without deleting saved drafts.</div>
+        </div>
+        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+          <button type="button" class="btn btn-danger btn-sm" id="btn-reset-all">↺ Reset Settings</button>
+          <div class="inline-confirm" id="confirm-reset-settings" style="display:none;">
+            <span class="inline-confirm-msg">Reset site settings?</span>
+            <button type="button" class="btn btn-danger-solid btn-xs" id="confirm-reset-settings-yes">Confirm</button>
+            <button type="button" class="btn btn-ghost btn-xs" id="confirm-reset-settings-no">Cancel</button>
+          </div>
+        </div>
       </div>
     </section>
   </main>
@@ -247,22 +283,30 @@
   <div id="toasts"></div>
 
   <script type="module">
-    import { $, initTheme, setTheme, toast } from './shared/js/dom.js';
+    import { $, initTheme, setTheme, getThemePreference, toast } from './shared/js/dom.js';
     import {
       getSitePrefs, saveSitePrefs, initSiteRuntime,
       saveCustomFont, getCustomFontMeta, clearCustomFont,
-      clearExtraCaches, animateLiveReveal
+      clearExtraCaches, refreshAppFromServer, animateLiveReveal,
+      SUITE_LAST_UPDATED, SUITE_VERSION
     } from './shared/js/site-prefs.js';
-
-    initTheme();
-    initSiteRuntime();
+    import { clearLibraryItems, getLibraryStats } from './shared/js/library-store.js';
 
     const syncThemeButtons = () => {
-      const cur = document.documentElement.dataset.theme || 'dark';
-      $('th-dark').classList.toggle('active', cur === 'dark');
-      $('th-light').classList.toggle('active', cur === 'light');
+      const pref = getThemePreference('qpm-theme');
+      $('th-auto')?.classList.toggle('active', pref === 'auto');
+      $('th-dark')?.classList.toggle('active', pref === 'dark');
+      $('th-light')?.classList.toggle('active', pref === 'light');
     };
+
+    initTheme({ onChange: syncThemeButtons });
+    initSiteRuntime();
+    if ($('site-last-updated')) {
+      $('site-last-updated').textContent = `${SUITE_LAST_UPDATED} (${SUITE_VERSION})`;
+    }
+
     syncThemeButtons();
+    $('th-auto').addEventListener('click', () => { setTheme('auto'); syncThemeButtons(); toast('Theme set to System Auto', 'info'); });
     $('th-dark').addEventListener('click', () => { setTheme('dark'); syncThemeButtons(); });
     $('th-light').addEventListener('click', () => { setTheme('light'); syncThemeButtons(); });
     $('theme-btn').addEventListener('click', () => setTimeout(syncThemeButtons, 10));
@@ -346,24 +390,95 @@
         ? `Active offline caches: ${keys.join(', ')}. Clearing forces fresh files without deleting drafts.`
         : 'No extra offline caches stored.';
     }
+    async function updateDraftsInfo() {
+      let hasDraft = false;
+      try { hasDraft = !!localStorage.getItem('shibu_qp_draft'); } catch (_) {}
+      const stats = await getLibraryStats();
+      const parts = [];
+      if (hasDraft) parts.push('1 recent QP draft');
+      if (stats.qp > 0) parts.push(`${stats.qp} saved QP`);
+      if (stats.cbt > 0) parts.push(`${stats.cbt} saved CBT`);
+      $('drafts-info-txt').textContent = parts.length
+        ? `Stored locally: ${parts.join(' · ')}. Deleting does not change your theme or settings.`
+        : 'No saved drafts or library items stored locally.';
+    }
     updateCacheInfo();
+    updateDraftsInfo();
 
-    $('btn-clear-cache').addEventListener('click', async () => {
-      const n = await clearExtraCaches();
-      await updateCacheInfo();
-      toast(n ? `Cleared ${n} cache bucket(s)!` : 'Cache already clean.', 'success');
+    $('btn-refresh-app').addEventListener('click', async () => {
+      const btn = $('btn-refresh-app');
+      const status = $('refresh-status-txt');
+      btn.disabled = true;
+      btn.textContent = '⏳ Updating…';
+      status.textContent = 'Clearing old caches and fetching latest files…';
+      try {
+        const res = await refreshAppFromServer();
+        status.textContent = res.recached
+          ? 'Old cache cleared and all offline files re-downloaded! Reloading…'
+          : (res.updated
+            ? 'Update found! Reloading latest version…'
+            : (res.deleted ? `Cleared ${res.deleted} cache bucket(s). Reloading…` : 'Fresh files ready. Reloading…'));
+        btn.textContent = '↻ Reloading…';
+        setTimeout(() => window.location.reload(), 450);
+      } catch (err) {
+        btn.disabled = false;
+        btn.textContent = '🔄 Refresh App';
+        status.textContent = 'Could not check for updates offline.';
+        toast('Refresh failed: ' + (err.message || err), 'warn');
+      }
     });
 
-    $('btn-reset-all').addEventListener('click', async () => {
-      if (!confirm('Reset theme, animation preferences, and custom fonts to defaults?')) return;
-      setTheme('dark');
+    $('btn-clear-cache').addEventListener('click', async () => {
+      const n = await clearExtraCaches({ includeTemplates: true });
+      await updateCacheInfo();
+      toast(n ? `Cleared ${n} cache bucket(s) and reset offline mode.` : 'Cache already clean.', 'success');
+    });
+
+    // Separate inline-confirm reset: Saved Drafts & Library
+    const showDraftConfirm = (open) => {
+      $('btn-reset-drafts').style.display = open ? 'none' : '';
+      $('confirm-reset-drafts').style.display = open ? 'inline-flex' : 'none';
+    };
+    $('btn-reset-drafts').addEventListener('click', () => showDraftConfirm(true));
+    $('confirm-reset-drafts-no').addEventListener('click', () => showDraftConfirm(false));
+    $('confirm-reset-drafts-yes').addEventListener('click', async () => {
+      try {
+        localStorage.removeItem('shibu_qp_draft');
+        sessionStorage.removeItem('shibu_pending_qpf');
+        sessionStorage.removeItem('shibu_pending_cbt');
+        sessionStorage.removeItem('shibu_pending_qp_lib');
+        sessionStorage.removeItem('shibu_pending_cbt_lib');
+      } catch (_) {}
+      await clearLibraryItems();
+      await updateDraftsInfo();
+      showDraftConfirm(false);
+      toast('Saved drafts & library cleared. Site settings kept.', 'success');
+    });
+
+    // Separate inline-confirm reset: Site Settings
+    const showSettingsConfirm = (open) => {
+      $('btn-reset-all').style.display = open ? 'none' : '';
+      $('confirm-reset-settings').style.display = open ? 'inline-flex' : 'none';
+    };
+    $('btn-reset-all').addEventListener('click', () => showSettingsConfirm(true));
+    $('confirm-reset-settings-no').addEventListener('click', () => showSettingsConfirm(false));
+    $('confirm-reset-settings-yes').addEventListener('click', async () => {
+      setTheme('auto');
       syncThemeButtons();
+      try {
+        localStorage.setItem('shibu_hub_lang', 'en');
+        localStorage.setItem('shibu_auto_open', '0');
+        localStorage.removeItem('shibu_last_tool');
+      } catch (_) {}
+      syncLang();
+      autoChk.checked = false;
       saveSitePrefs({ animations: true, hasCustomFonts: false });
       animChk.checked = true;
       animLbl.textContent = 'ON';
       for (const slot of ['bn', 'tt', 'ui']) await clearCustomFont(slot);
       await refreshFontLabels();
-      toast('All site settings restored to defaults.', 'success');
+      showSettingsConfirm(false);
+      toast('Site settings restored to defaults. Saved drafts kept.', 'success');
     });
   </script>
 </body>

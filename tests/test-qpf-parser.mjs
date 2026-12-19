@@ -120,3 +120,55 @@ Q: ২. [SUB:C][SUB:3] উদ্ভিদ বলতে কী বোঝায়
   assert.equal(st.sections[0].questions[0].text, 'সালোকসংশ্লেষের প্রধান রঞ্জকটি হল —');
   assert.equal(st.sections[1].questions[0].text, 'C[SUB:3] উদ্ভিদ বলতে কী বোঝায়?');
 });
+
+test('parseQPF defaults OPT_STYLE to en for full-en, preserves continuation indentation, protects decimals, and allows ANSWER_ANY equal to question count', () => {
+  const raw = `##META
+TOP_TITLE: Science Test
+PAPER_LANG: full-en
+##SECTION_A
+TYPE: mcq
+MARKS_PER_Q: 1
+ANSWER_ANY: 2
+Q: 1.5 is a number.
+  indented line
+OP_K: One
+OP_KH: Two
+OP_G: Three
+OP_GH: Four
+Q: 2. Second question
+OP_K: A
+OP_KH: B
+OP_G: C
+OP_GH: D
+##END`;
+
+  const st = parseQPF(raw);
+  assert.equal(st.sections[0].os, 'en');
+  assert.equal(st.sections[0].answerAny, 2);
+  assert.equal(st.sections[0].questions[0].text, '1.5 is a number.\n  indented line');
+  assert.equal(st.sections[0].questions[1].text, 'Second question');
+});
+
+test('serializeQPF and parseQPF round-trip INST and multiline indentation without phantom spaces', () => {
+  const raw = `##META
+TOP_TITLE: Roundtrip Test
+CLASS: VII
+SUBJECT: Science
+TIME: 45
+INST: Answer all questions neatly.
+PAPER_LANG: mixed
+PAGE_SIZE: legal
+##SECTION_A
+TYPE: short
+MARKS_PER_Q: 2
+Q: 1.5 is a decimal.
+  indented line
+##END`;
+  const s1 = parseQPF(raw);
+  assert.equal(s1.inst, 'Answer all questions neatly.');
+  const s2 = parseQPF(serializeQPF(s1));
+  assert.equal(s2.inst, s1.inst);
+  assert.equal(s2.paperLang, 'mixed');
+  assert.equal(s2.pageSize, 'legal');
+  assert.equal(s2.sections[0].questions[0].text, s1.sections[0].questions[0].text);
+});

@@ -1,0 +1,494 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <meta name="theme-color" content="#080d1a"/>
+  <script>(function(){try{var t=localStorage.getItem('qpm-theme');if(t!=='light'&&t!=='dark')t=(window.matchMedia&&window.matchMedia('(prefers-color-scheme: light)').matches)?'light':'dark';document.documentElement.setAttribute('data-theme',t);document.documentElement.dataset.theme=t;var m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute('content',t==='light'?'#f0f4fc':'#080d1a');}catch(e){}})();</script>
+  <title>PDF Watermark Cleaner — প্রশ্নপত্র Suite</title>
+  <link rel="stylesheet" href="./shared/css/fonts.css"/>
+  <link rel="stylesheet" href="./shared/css/tokens.css"/>
+  <link rel="stylesheet" href="./pdf/pdf-tools.css"/>
+  <style>
+    [hidden] { display: none !important; }
+    .wm-main { max-width: 1360px; }
+
+    /* Mobile-first top layout: Upload -> Stats (2x2) -> Options */
+    .wm-top-layout {
+      display: grid;
+      grid-template-columns: 1fr;
+      grid-template-areas:
+        "upload"
+        "stats"
+        "options";
+      gap: 16px;
+      align-items: start;
+    }
+    .wm-area-upload { grid-area: upload; display: flex; flex-direction: column; }
+    .wm-area-options { grid-area: options; display: flex; flex-direction: column; }
+    .wm-area-stats { grid-area: stats; }
+
+    .stat-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+    .stat {
+      border: 1px solid var(--border2);
+      border-radius: 10px;
+      padding: 10px 12px;
+      font-size: 12px;
+      color: var(--t2);
+      background: var(--bg1);
+    }
+    .stat b {
+      display: block;
+      font-size: 20px;
+      color: var(--t1);
+      margin-top: 2px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .opt-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-height: 44px;
+      font-size: 13.5px;
+      color: var(--t1);
+      cursor: pointer;
+    }
+    .opt-row input { width: 20px; height: 20px; accent-color: var(--accent); flex-shrink: 0; }
+    .btn[disabled] { opacity: .5; pointer-events: none; }
+    .section-empty { font-size: 12.5px; color: var(--t2); padding: 8px 0; line-height: 1.5; }
+    .wm-subhead { font-size: 12.5px; font-weight: 700; color: var(--t2); margin-bottom: 8px; }
+    .meta-report { font-size: 12.5px; line-height: 1.6; color: var(--t2); margin-bottom: 10px; }
+
+    #candidates-card { margin-top: 18px; }
+
+    /* List items */
+    .wm-list { display: flex; flex-direction: column; gap: 8px; }
+    .wm-row-wrap {
+      border: 1px solid var(--border2);
+      border-radius: 10px;
+      background: var(--bg2);
+      transition: border-color .15s, background .15s;
+    }
+    .wm-row-wrap.is-previewing {
+      border-color: var(--accent);
+      background: color-mix(in srgb, var(--accent) 8%, var(--bg2));
+    }
+    .wm-row {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 8px;
+      align-items: center;
+      padding: 8px 10px 8px 4px;
+    }
+    .wm-row-check {
+      display: grid;
+      grid-template-columns: 40px minmax(0, 1fr);
+      gap: 8px;
+      align-items: start;
+      padding: 2px 4px;
+      cursor: pointer;
+      min-height: 44px;
+      min-width: 0;
+    }
+    .wm-row-check input[type=checkbox] {
+      width: 20px;
+      height: 20px;
+      margin: 4px auto 0;
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+    .wm-main { min-width: 0; }
+    .wm-title {
+      font-weight: 600;
+      word-break: break-word;
+      font-size: 13.5px;
+      color: var(--t1);
+      line-height: 1.4;
+    }
+    .wm-meta {
+      font-size: 12px;
+      color: var(--t2);
+      margin-top: 3px;
+      line-height: 1.45;
+      font-variant-numeric: tabular-nums;
+    }
+    .wm-badge {
+      display: inline-block;
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 999px;
+      margin-right: 6px;
+      vertical-align: middle;
+    }
+    .b-watermark { background: rgba(16, 185, 129, .18); color: #059669; }
+    [data-theme="dark"] .b-watermark { color: #34d399; }
+    .b-repeated { background: rgba(245, 158, 11, .18); color: #b45309; }
+    [data-theme="dark"] .b-repeated { color: #fbbf24; }
+    .b-header-footer, .b-hidden-layer { background: rgba(100, 116, 139, .22); color: var(--t2); }
+    .b-hidden-text { background: rgba(139, 92, 246, .18); color: #6d28d9; }
+    [data-theme="dark"] .b-hidden-text { color: #c4b5fd; }
+    .b-layer, .b-watermark-layer { background: rgba(59, 130, 246, .18); color: #1d4ed8; }
+    [data-theme="dark"] .b-layer, [data-theme="dark"] .b-watermark-layer { color: #93c5fd; }
+    .score-bar {
+      height: 5px;
+      border-radius: 3px;
+      background: var(--border2);
+      margin-top: 6px;
+      overflow: hidden;
+    }
+    .score-bar > span { display: block; height: 100%; background: var(--accent); }
+
+    .wm-prev-btn {
+      white-space: nowrap;
+      flex-shrink: 0;
+      min-height: 36px;
+      padding: 0 11px;
+    }
+    .wm-prev-btn.active {
+      border-color: var(--accent);
+      color: var(--accent);
+      background: color-mix(in srgb, var(--accent) 12%, transparent);
+    }
+
+    /* Inline mobile preview slot */
+    .wm-inline-slot:not(:empty) {
+      border-top: 1px solid var(--border2);
+      padding: 12px;
+    }
+
+    /* Preview panel (shared between mobile accordion & desktop sticky pane) */
+    .wm-preview-col { display: none; }
+    .wm-pv-empty {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      gap: 8px;
+      min-height: 360px;
+      padding: 28px 20px;
+      border: 1px dashed var(--border3);
+      border-radius: 10px;
+      background: var(--bg2);
+      color: var(--t2);
+      font-size: 13px;
+      line-height: 1.5;
+    }
+    .wm-pv-empty strong { color: var(--t1); font-size: 14px; }
+
+    .pv-panel { display: flex; flex-direction: column; gap: 10px; }
+    .pv-head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .pv-title-wrap { min-width: 0; }
+    .pv-title {
+      font-size: 13.5px;
+      font-weight: 700;
+      color: var(--t1);
+      word-break: break-word;
+      line-height: 1.35;
+    }
+    .pv-sub {
+      font-size: 11.5px;
+      color: var(--t2);
+      margin-top: 2px;
+      font-variant-numeric: tabular-nums;
+    }
+    .pv-close {
+      min-width: 34px;
+      min-height: 34px;
+      padding: 0 8px;
+      flex-shrink: 0;
+    }
+
+    .pv-toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .pv-seg {
+      display: inline-flex;
+      padding: 3px;
+      gap: 2px;
+      border-radius: 8px;
+      background: var(--bg3);
+      border: 1px solid var(--border2);
+    }
+    .pv-seg button {
+      border: 0;
+      background: transparent;
+      color: var(--t2);
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 600;
+      padding: 6px 12px;
+      border-radius: 6px;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background .15s, color .15s;
+    }
+    .pv-seg button:hover { color: var(--t1); }
+    .pv-seg button.active {
+      background: var(--accent);
+      color: #fff;
+    }
+    .pv-seg button:focus-visible, .wm-prev-btn:focus-visible, .pv-step button:focus-visible, .pv-close:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    .pv-step {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      color: var(--t2);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+    .pv-step button { min-width: 32px; min-height: 32px; padding: 0 8px; }
+
+    .pv-stage {
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 220px;
+      padding: 12px;
+      border-radius: 10px;
+      border: 1px solid var(--border2);
+      background: var(--pv-bg);
+      overflow: hidden;
+    }
+    .pv-stage.is-isolated {
+      background-color: #f8fafc;
+      background-image:
+        linear-gradient(45deg, #e2e8f0 25%, transparent 25%),
+        linear-gradient(-45deg, #e2e8f0 25%, transparent 25%),
+        linear-gradient(45deg, transparent 75%, #e2e8f0 75%),
+        linear-gradient(-45deg, transparent 75%, #e2e8f0 75%);
+      background-size: 16px 16px;
+      background-position: 0 0, 0 8px, 8px -8px, -8px 0;
+    }
+    .pv-img {
+      display: block;
+      max-width: 100%;
+      max-height: 62vh;
+      width: auto;
+      height: auto;
+      border-radius: 4px;
+      box-shadow: var(--shadow2);
+      transition: opacity .15s;
+    }
+    .pv-stage.is-isolated .pv-img {
+      border: 1px solid rgba(15, 23, 42, 0.14);
+      box-shadow: none;
+    }
+    .pv-status {
+      font-size: 12.5px;
+      color: var(--t2);
+      text-align: center;
+      padding: 24px 12px;
+      line-height: 1.5;
+    }
+    .pv-note {
+      font-size: 12px;
+      color: var(--t2);
+      background: var(--bg2);
+      border: 1px solid var(--border2);
+      border-radius: 8px;
+      padding: 8px 10px;
+      line-height: 1.45;
+    }
+    .pv-error {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+      font-size: 12.5px;
+      color: var(--red2);
+      text-align: center;
+      padding: 20px 12px;
+    }
+
+    @media (pointer: coarse) {
+      .wm-prev-btn, .pv-seg button, .pv-step button, .pv-close {
+        min-height: 44px;
+        min-width: 44px;
+      }
+      .pv-seg button { padding: 0 14px; }
+    }
+
+    /* Desktop balanced workspace layout */
+    @media (min-width: 901px) {
+      .wm-top-layout {
+        grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+        grid-template-areas:
+          "upload options"
+          "stats stats";
+        align-items: stretch;
+        gap: 18px;
+      }
+      .wm-top-layout:has(#options-card[hidden]) {
+        grid-template-columns: minmax(0, 680px);
+        grid-template-areas: "upload";
+        justify-content: center;
+      }
+      .wm-area-upload .drop-zone { flex: 1; justify-content: center; }
+      .wm-area-options { justify-content: space-between; }
+      .stat-grid {
+        grid-template-columns: repeat(4, 1fr);
+        gap: 12px;
+      }
+      .stat {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        padding: 12px 16px;
+        font-size: 12.5px;
+      }
+      .stat b { font-size: 22px; margin-top: 0; }
+
+      .wm-review-split {
+        display: grid;
+        grid-template-columns: minmax(380px, 470px) minmax(0, 1fr);
+        gap: 20px;
+        align-items: start;
+      }
+      .wm-list-col {
+        display: flex;
+        flex-direction: column;
+        min-width: 0;
+      }
+      .wm-scroll {
+        max-height: calc(100dvh - 210px);
+        min-height: 360px;
+        overflow-y: auto;
+        padding-right: 6px;
+      }
+      .wm-apply-wrap {
+        padding-top: 14px;
+        margin-top: 10px;
+        border-top: 1px solid var(--border2);
+      }
+      .wm-preview-col {
+        display: block;
+        position: sticky;
+        top: 16px;
+        min-width: 0;
+        padding: 14px;
+        border: 1px solid var(--border2);
+        border-radius: 12px;
+        background: var(--bg2);
+      }
+      .wm-inline-slot { display: none; }
+      .pv-stage { min-height: 340px; }
+      .pv-img { max-height: calc(100dvh - 230px); }
+    }
+  </style>
+  <script src="./libs/pdf-lib.min.js"></script>
+</head>
+<body>
+  <header id="topbar">
+    <a class="logo" href="./index.html" title="Back to Home" aria-label="Back to Home">
+      <span style="font-size:16px;font-weight:700;color:var(--t1);">←</span>
+      <div class="logo-text">PDF <em>Watermark Cleaner</em></div>
+    </a>
+    <div class="topbar-right">
+      <button class="icon-btn" id="theme-btn" title="Toggle theme" aria-label="Toggle dark/light mode">
+        <svg id="theme-icon-dark" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z"/></svg>
+        <svg id="theme-icon-light" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" style="display:none"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <main class="pdf-main wm-main">
+    <div class="pdf-hero">
+      <div>
+        <h1>🧹 PDF Watermark Cleaner</h1>
+        <p>Finds content that repeats across PDF pages (watermarks, stamps, hidden layers), lets you review it, and removes it from the content itself. Nothing is uploaded; everything runs in your browser.</p>
+      </div>
+    </div>
+
+    <div class="wm-top-layout">
+      <section class="pdf-card wm-area-upload">
+        <h2>1. Choose a PDF</h2>
+        <div class="drop-zone" id="drop-zone">
+          <div class="drop-zone-icon" id="file-icon">📄</div>
+          <div class="drop-zone-name" id="file-name">Drop PDF here or tap to choose</div>
+          <div class="drop-zone-hint">Works best with text-based PDFs. Scanned images can be cleaned only where the watermark is a separate image.</div>
+          <input type="file" id="file-input" accept=".pdf,application/pdf" hidden/>
+        </div>
+        <button type="button" class="btn btn-primary" id="scan-btn" style="width:100%;" disabled>🔍 Scan for repeated content</button>
+      </section>
+
+      <div class="stat-grid wm-area-stats" id="stats" hidden>
+        <div class="stat"><span>Pages</span><b id="st-pages">0</b></div>
+        <div class="stat"><span>Repeated groups</span><b id="st-groups">0</b></div>
+        <div class="stat"><span>Likely watermarks</span><b id="st-wm">0</b></div>
+        <div class="stat"><span>Layers</span><b id="st-layers">0</b></div>
+      </div>
+
+      <section class="pdf-card wm-area-options" id="options-card" hidden>
+        <div>
+          <h2>2. Options</h2>
+          <label class="opt-row"><input type="checkbox" id="opt-content" checked/> Delete the matching drawing from page content</label>
+          <label class="opt-row"><input type="checkbox" id="opt-annots" checked/> Delete matching stamp / note annotations</label>
+          <label class="opt-row"><input type="checkbox" id="opt-layers" checked/> Hide selected layers (Optional Content)</label>
+          <label class="opt-row"><input type="checkbox" id="opt-show-ignored"/> Show low-score repeated items too</label>
+        </div>
+        <p class="section-empty" style="margin-top:8px;">Header/footer and hidden OCR text are listed but not selected by default. Tick them only if you want them removed.</p>
+      </section>
+    </div>
+
+    <section class="pdf-card" id="candidates-card" hidden>
+      <h2>3. Review what repeats</h2>
+      <div class="wm-review-split">
+        <div class="wm-list-col">
+          <div class="wm-scroll">
+            <div class="wm-subhead">Repeated drawing</div>
+            <div class="wm-list" id="cands"></div>
+            <div class="wm-subhead" style="margin-top:16px;">Layers (Optional Content)</div>
+            <div class="wm-list" id="layers"></div>
+          </div>
+          <div class="wm-apply-wrap">
+            <button type="button" class="btn btn-primary" id="apply-btn" style="width:100%;" disabled>🧹 Remove selected</button>
+          </div>
+        </div>
+
+        <aside class="wm-preview-col" aria-label="Item preview">
+          <div id="preview-host-desktop">
+            <div class="wm-pv-empty" id="pv-empty">
+              <strong>Item Preview</strong>
+              <span>Select <b>Preview</b> on any detected row to inspect it highlighted on the page or isolated alone.</span>
+            </div>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <section class="pdf-card preview-section hidden" id="result-section">
+      <div class="preview-bar">
+        <h3>✅ Cleaned PDF</h3>
+        <div class="preview-actions">
+          <button type="button" class="btn btn-ghost btn-sm" id="open-browser-btn">↗ Open in Browser Viewer</button>
+          <button type="button" class="btn btn-primary btn-sm" id="download-btn">⬇ Download cleaned PDF</button>
+        </div>
+      </div>
+      <div class="meta-report" id="report"></div>
+      <iframe id="pdf-preview" class="pdf-frame" title="Cleaned PDF preview"></iframe>
+      <p class="mobile-pdf-note">On Android, if the inline preview stays blank, use <strong>Download cleaned PDF</strong> or <strong>Open in Browser Viewer</strong>.</p>
+    </section>
+  </main>
+
+  <div id="toasts"></div>
+  <script type="module" src="./pdf/watermark-clean.js"></script>
+</body>
+</html>

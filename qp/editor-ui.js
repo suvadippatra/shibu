@@ -1,22 +1,32 @@
 /* QP Maker Editor UI: Exam Info, Settings, Sections, Questions, Diagrams, Import & Validator */
-import { $, $$, uid, esc, toast, safeDownload, copyText, sha256Hex, attachMathQuickBar } from '../shared/js/dom.js';
+import { $, $$, uid, esc, toast, safeDownload, copyText, attachMathQuickBar } from '../shared/js/dom.js';
 import { qpfStateToCbtString } from '../shared/js/math-pipeline.js';
-import { openMathBuilderModal } from '../shared/js/math-builder.js';
-import { unlockDefaultWatermark } from '../shared/js/watermark-vault.js';
+import { loadJSZip } from '../shared/js/lazy-loaders.js';
 import {
-  DEFAULT_WM_HASH, S, linkMode, BN_O, EN_O, HDGS_BN, HDGS_EN, TYPES,
-  bn, sl, getPtrLbl, getHdgs, getDefaultHeading, getActiveOrient, applyVars, recalc,
-  clearAutoFit, syncFields, exFname, validateScientificExpression
+  promptWatermarkPassword,
+  saveWatermarkTemplate,
+  getWatermarkTemplate,
+  clearWatermarkTemplate
+} from '../shared/js/wm-template-store.js';
+import { isLibraryEnabled, saveLibraryItem } from '../shared/js/library-store.js';
+import {
+  S, linkMode, BN_O, EN_O, HDGS_BN, HDGS_EN, TYPES,
+  bn, sl, isBnLabels, getPtrLbl, getHdgs, getDefaultHeading,
+  getActiveOrient, getPageDims, getPrintPageRule, getDisplayAssetUrl, applyVars, recalc,
+  clearAutoFit, syncFields, exFname, validateScientificExpression,
+  dehydrateSectionsForHistory, rehydrateSectionsFromHistory, buildQpSnapshot
 } from './state.js';
 import { parseQPF, serializeQPF, auditQPFState, PROMPT_IMG, PROMPT_TXT } from './qpf-parser.js';
-import { sched, runAutoFit, requestPasteReveal } from './renderer.js';
-import { exportODT } from './export-odt.js';
+import { sched, renderNow, runAutoFit, requestPasteReveal, invalidateRenderCache } from './renderer.js';
 
 const _undoStack = [];
 const _redoStack = [];
 let _historyReady = false;
 let _isRestoringHistory = false;
 let _histTimer = null;
+
+let _draftTimer = null;
+let _draftWarned = false;
 
 function captureSnapshot() {
   return JSON.stringify({
@@ -26,7 +36,7 @@ function captureSnapshot() {
     time: S.time,
     inst: S.inst,
     paperLang: S.paperLang,
-    sections: S.sections
+    sections: dehydrateSectionsForHistory(S.sections)
   });
 }
 
@@ -37,6 +47,69 @@ function updateHistoryBtns() {
   if (r) r.disabled = _redoStack.length === 0;
 }
 
+let _libSavePromise = null;
+async function saveQpToLibrary() {
+  if (!isLibraryEnabled()) return null;
+  const qCount = S.sections.reduce((n, s) => n + s.questions.length, 0);
+  if (qCount === 0) return null;
+  try {
+    const title = (S.topTitle || '').trim() || 'Untitled Paper';
+    const subtitleParts = [S.klass, S.subject].filter(Boolean);
+    const rec = await saveLibraryItem({
+      id: S._libraryId || undefined,
+      kind: 'qp',
+      title,
+      subtitle: subtitleParts.join(' · '),
+      secCount: S.sections.length,
+      qCount,
+      payload: {
+        snapshot: buildQpSnapshot(),
+        qpf: serializeQPF(S)
+      }
+    });
+    if (rec && rec.id) S._libraryId = rec.id;
+    return rec;
+  } catch (err) {
+    console.warn('Library save failed:', err);
+    return null;
+  }
+}
+
+function writeDraftNow() {
+  try {
+    const qCount = S.sections.reduce((n, s) => n + s.questions.length, 0);
+    if (qCount === 0) return;
+    localStorage.setItem('shibu_qp_draft', JSON.stringify({
+      title: S.topTitle || 'Untitled Paper',
+      secs: S.sections.length,
+      qCount,
+      updatedAt: Date.now(),
+      qpf: serializeQPF(S)
+    }));
+    _draftWarned = false;
+    if (isLibraryEnabled()) {
+      _libSavePromise = saveQpToLibrary();
+    }
+  } catch (err) {
+    if (!_draftWarned) {
+      _draftWarned = true;
+      toast('Draft could not be auto-saved (browser storage full). Export .qpf backup!', 'warn', 6000);
+    }
+    console.warn('Draft save failed:', err);
+  }
+}
+
+function scheduleDraftSave() {
+  clearTimeout(_draftTimer);
+  _draftTimer = setTimeout(() => {
+    if (typeof requestIdleCallback === 'function') {
+      requestIdleCallback(writeDraftNow, { timeout: 1500 });
+    } else {
+      writeDraftNow();
+    }
+  }, 900);
+}
+
 export function pushHistory() {
   if (!_historyReady || _isRestoringHistory) return;
   const snap = captureSnapshot();
@@ -45,18 +118,7 @@ export function pushHistory() {
   if (_undoStack.length > 40) _undoStack.shift();
   _redoStack.length = 0;
   updateHistoryBtns();
-  try {
-    const qCount = S.sections.reduce((n, s) => n + s.questions.length, 0);
-    if (qCount > 0) {
-      localStorage.setItem('shibu_qp_draft', JSON.stringify({
-        title: S.topTitle || 'Untitled Paper',
-        secs: S.sections.length,
-        qCount,
-        updatedAt: Date.now(),
-        qpf: serializeQPF(S)
-      }));
-    }
-  } catch (_) {}
+  scheduleDraftSave();
 }
 
 export function scheduleHistoryPush() {
@@ -69,12 +131,15 @@ function restoreSnapshot(snap) {
   const data = JSON.parse(snap);
   _isRestoringHistory = true;
   try {
-    Object.assign(S, data);
+    Object.assign(S, {
+      ...data,
+      sections: rehydrateSectionsFromHistory(data.sections)
+    });
+    invalidateRenderCache();
     syncFields();
-    rebuildSecs();
-    recalc();
+    rebuildSecs({ recordHistory: false });
     applyVars();
-    sched(10);
+    renderNow();
   } finally {
     _isRestoringHistory = false;
     updateHistoryBtns();
@@ -126,13 +191,13 @@ export function applyQPFText(rawText) {
   const newState = parseQPF(rawText);
   Object.assign(S, newState);
   S.autoFit = null;
+  invalidateRenderCache();
   syncFields();
-  rebuildSecs();
-  recalc();
+  rebuildSecs({ recordHistory: false });
   applyVars();
   requestPasteReveal();
   fitZoom(false);
-  sched(10);
+  renderNow();
   const audit = auditQPFState(S);
   if (audit.illegibleCount > 0) {
     toast(`${audit.illegibleCount} unreadable OCR token(s) (<§>) found — review highlighted items before printing.`, 'warn', 5500);
@@ -142,7 +207,7 @@ export function applyQPFText(rawText) {
   pushHistory();
 }
 
-export function fitZoom(renderNow = true) {
+export function fitZoom(renderAfter = true) {
   const vp = $('preview-vp');
   if (!vp || vp.clientWidth <= 0) return;
   const vpW = Math.max(240, vp.clientWidth - 40);
@@ -150,7 +215,7 @@ export function fitZoom(renderNow = true) {
   const pageW = Math.round(getPageDims(ori === 'portrait').w * 3.7795);
   S.zoom = Math.max(0.2, Math.min(1.5, vpW / pageW));
   if ($('z-lbl')) $('z-lbl').textContent = Math.round(S.zoom * 100) + '%';
-  if (renderNow) sched();
+  if (renderAfter === true) renderNow();
 }
 
 export function toggleSettingsPanel() {
@@ -207,27 +272,35 @@ export function initSettings() {
     clearAutoFit(); applyVars(); sched();
   });
 
+  const setPressed = (group, activeEl) => {
+    group.forEach((x) => {
+      const on = x === activeEl;
+      x.classList.toggle('on', on);
+      if (x.tagName === 'BUTTON') x.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+  };
+
   $$('.dopt').forEach((o) =>
     o.addEventListener('click', (e) => {
       const p = e.currentTarget.parentElement;
       if (p.id === 's-orient') {
-        $$('#s-orient .dopt').forEach((x) => x.classList.remove('on'));
-        o.classList.add('on');
+        setPressed($$('#s-orient .dopt'), o);
         S.orientOverride = o.dataset.v;
-        fitZoom();
-        sched();
-      } else if (p.id === 's-psize') {
-        $$('#s-psize .dopt').forEach((x) => x.classList.remove('on'));
-        o.classList.add('on');
-        S.pageSize = o.dataset.v;
+        clearAutoFit();
         applyVars();
-        fitZoom();
-        sched();
+        fitZoom(false);
+        renderNow();
+      } else if (p.id === 's-psize') {
+        setPressed($$('#s-psize .dopt'), o);
+        S.pageSize = o.dataset.v;
+        clearAutoFit();
+        applyVars();
+        fitZoom(false);
+        renderNow();
       } else {
-        p.querySelectorAll('.dopt').forEach((x) => x.classList.remove('on'));
-        o.classList.add('on');
+        setPressed(p.querySelectorAll('.dopt'), o);
         S.divider = o.dataset.d;
-        sched();
+        renderNow();
       }
     })
   );
@@ -251,69 +324,186 @@ export function initSettings() {
       if (_awaitingWmFile && S.wmSrc !== 'custom') {
         _awaitingWmFile = false;
         if ($('s-wmsrc')) $('s-wmsrc').value = _lastWmSrc;
+        syncFields();
       }
     }, 300);
   });
+
   $('s-wmsrc')?.addEventListener('change', async (e) => {
-    if (e.target.value === 'custom') {
+    const val = e.target.value;
+    if (val === 'custom') {
+      if (S.wmCustomData) {
+        S.wmSrc = 'custom';
+        _lastWmSrc = 'custom';
+        syncFields();
+        sched();
+        return;
+      }
       _awaitingWmFile = true;
       $('wm-file').value = '';
       $('wm-file').click();
-    } else if (e.target.value === 'default') {
-      const pwd = prompt('Enter password to access default watermark:');
-      if (pwd) {
-        const ok = await unlockDefaultWatermark(pwd.trim(), '../watermark.svg');
-        if (ok) {
-          S.wmSrc = 'default'; _lastWmSrc = 'default';
-          toast('Watermark unlocked & applied.', 'success'); sched();
-        } else {
-          toast('Access Denied: Incorrect Password or missing watermark', 'error');
-          e.target.value = _lastWmSrc; S.wmSrc = _lastWmSrc;
-        }
+    } else if (val === 'template') {
+      const tpl = S.wmTemplateData ? { dataUrl: S.wmTemplateData, name: S.wmTemplateName } : await getWatermarkTemplate();
+      if (tpl && tpl.dataUrl) {
+        S.wmTemplateData = tpl.dataUrl;
+        S.wmTemplateName = tpl.name || 'Saved Template';
+        S.wmSrc = 'template';
+        _lastWmSrc = 'template';
+        syncFields();
+        sched();
+        toast('Applied cached watermark template.', 'success');
+      } else {
+        toast('No watermark template saved yet. Upload a custom image and click Save Template.', 'warn', 4200);
+        e.target.value = _lastWmSrc;
+        S.wmSrc = _lastWmSrc;
+        syncFields();
+      }
+    } else if (val === 'default') {
+      if (S.wmDefaultData) {
+        S.wmSrc = 'default';
+        _lastWmSrc = 'default';
+        syncFields();
+        sched();
+        return;
+      }
+      const res = await promptWatermarkPassword({ fallbackUrl: '../watermark.svg' });
+      if (res && res.dataUrl) {
+        S.wmDefaultData = res.dataUrl;
+        S.wmSrc = 'default';
+        _lastWmSrc = 'default';
+        syncFields();
+        toast('Default watermark unlocked & applied.', 'success');
+        sched();
       } else {
         e.target.value = _lastWmSrc;
+        S.wmSrc = _lastWmSrc;
+        syncFields();
       }
     } else {
-      S.wmSrc = 'none'; _lastWmSrc = 'none'; sched();
+      S.wmSrc = 'none';
+      _lastWmSrc = 'none';
+      syncFields();
+      sched();
     }
   });
 
   $('wm-file')?.addEventListener('change', (e) => {
     _awaitingWmFile = false;
     const f = e.target.files[0];
-    if (!f) { $('s-wmsrc').value = _lastWmSrc; return; }
+    if (!f) {
+      if ($('s-wmsrc')) $('s-wmsrc').value = _lastWmSrc;
+      syncFields();
+      return;
+    }
     const r = new FileReader();
     r.onload = (ev) => {
-      S.wmCustomData = ev.target.result; S.wmSrc = 'custom'; _lastWmSrc = 'custom';
-      sched(); toast('Watermark updated', 'success');
+      S.wmCustomData = ev.target.result;
+      S._wmCustomFileName = f.name || 'custom-watermark';
+      S._wmCustomFileMime = f.type || 'image/png';
+      S.wmSrc = 'custom';
+      _lastWmSrc = 'custom';
+      syncFields();
+      sched();
+      toast('Custom watermark applied.', 'success');
     };
     r.readAsDataURL(f);
+  });
+
+  $('wm-change-btn')?.addEventListener('click', () => {
+    if ($('wm-file')) {
+      $('wm-file').value = '';
+      $('wm-file').click();
+    }
+  });
+
+  $('wm-rm-btn')?.addEventListener('click', () => {
+    if (S.wmSrc === 'custom') {
+      S.wmCustomData = null;
+      S._wmCustomFileName = '';
+    } else if (S.wmSrc === 'default') {
+      S.wmDefaultData = null;
+    }
+    S.wmSrc = 'none';
+    _lastWmSrc = 'none';
+    syncFields();
+    sched();
+    toast('Watermark removed.', 'info');
+  });
+
+  $('wm-save-tpl-btn')?.addEventListener('click', async () => {
+    if (!S.wmCustomData) {
+      toast('Upload a custom watermark image first.', 'warn');
+      return;
+    }
+    const res = await saveWatermarkTemplate({
+      dataUrl: S.wmCustomData,
+      name: S._wmCustomFileName || 'Saved Watermark',
+      mime: S._wmCustomFileMime || 'image/png'
+    });
+    if (res && res.ok) {
+      S.wmTemplateData = S.wmCustomData;
+      S.wmTemplateName = res.template.name;
+      syncFields();
+      toast('Watermark saved as offline template in cache!', 'success');
+    } else if (res?.reason === 'no-cache-api') {
+      toast('Cache storage requires HTTPS or localhost.', 'warn');
+    } else {
+      toast('Could not save watermark template.', 'error');
+    }
+  });
+
+  $('wm-del-tpl-btn')?.addEventListener('click', async () => {
+    await clearWatermarkTemplate();
+    S.wmTemplateData = null;
+    S.wmTemplateName = '';
+    if (S.wmSrc === 'template') {
+      S.wmSrc = 'none';
+      _lastWmSrc = 'none';
+      sched();
+    }
+    syncFields();
+    toast('Saved watermark template deleted from cache.', 'info');
   });
 
   $$('#s-plang .pill').forEach((p) =>
     p.addEventListener('click', () => {
       const oldLang = S.paperLang;
       const newLang = p.dataset.v;
-      if (oldLang !== newLang) {
-        $$('#s-plang .pill').forEach((x) => x.classList.remove('on'));
-        p.classList.add('on');
-        S.paperLang = newLang;
-        const oldHdgs = oldLang === 'full-en' ? HDGS_EN : HDGS_BN;
-        const newHdgs = newLang === 'full-en' ? HDGS_EN : HDGS_BN;
-        S.sections.forEach((sec) => {
-          const idx = oldHdgs.indexOf(sec.heading);
-          if (idx !== -1) sec.heading = newHdgs[idx];
-        });
-        rebuildSecs(); sched();
-      }
+      if (oldLang === newLang) return;
+      $$('#s-plang .pill').forEach((x) => {
+        const on = x === p;
+        x.classList.toggle('on', on);
+        if (x.tagName === 'BUTTON') x.setAttribute('aria-pressed', on ? 'true' : 'false');
+      });
+      S.paperLang = newLang;
+      const toEn = newLang === 'full-en';
+      const fromEn = oldLang === 'full-en';
+      S.sections.forEach((sec) => {
+        if (toEn) {
+          const bnIdx = HDGS_BN.indexOf(sec.heading);
+          if (bnIdx !== -1) sec.heading = HDGS_EN[bnIdx];
+          if (sec.type === 'mcq') sec.os = 'en';
+        } else {
+          const enIdx = HDGS_EN.indexOf(sec.heading);
+          if (enIdx !== -1) sec.heading = HDGS_BN[enIdx];
+          if (fromEn && sec.type === 'mcq') sec.os = 'bn';
+        }
+      });
+      invalidateRenderCache();
+      syncFields();
+      rebuildSecs({ recordHistory: false });
+      pushHistory();
+      renderNow();
     })
   );
 
   $('ans-space-btn')?.addEventListener('click', (e) => {
     S.ansSpace = !S.ansSpace;
     e.currentTarget.classList.toggle('active', S.ansSpace);
+    e.currentTarget.setAttribute('aria-pressed', S.ansSpace ? 'true' : 'false');
     e.currentTarget.textContent = S.ansSpace ? 'Ans Space: ON' : 'Ans Space: OFF';
-    rebuildSecs(); sched();
+    rebuildSecs();
+    renderNow();
   });
 }
 
@@ -332,18 +522,20 @@ export function initExamInfo() {
     S.topTitle = val;
     if (srcId !== 'f-tt' && $('f-tt')) $('f-tt').value = val;
     if (srcId !== 'f-tt-quick' && $('f-tt-quick')) $('f-tt-quick').value = val;
-    sched(0);
+    scheduleHistoryPush();
+    sched();
   };
   $('f-tt')?.addEventListener('input', (e) => syncTitleVal(e.target.value, 'f-tt'));
   $('f-tt-quick')?.addEventListener('input', (e) => syncTitleVal(e.target.value, 'f-tt-quick'));
-  $('f-cls')?.addEventListener('input', (e) => { S.klass = e.target.value; sched(); });
+  $('f-cls')?.addEventListener('input', (e) => { S.klass = e.target.value; scheduleHistoryPush(); sched(); });
   $('f-subj')?.addEventListener('input', (e) => {
     S.subject = e.target.value;
     $('subj-warn').style.display = e.target.value.length > 26 ? 'inline' : 'none';
+    scheduleHistoryPush();
     sched();
   });
-  $('f-time')?.addEventListener('input', (e) => { S.time = parseInt(e.target.value, 10) || 30; sched(); });
-  $('f-inst')?.addEventListener('input', (e) => { S.inst = e.target.value; sched(0); });
+  $('f-time')?.addEventListener('input', (e) => { S.time = parseInt(e.target.value, 10) || 30; scheduleHistoryPush(); sched(); });
+  $('f-inst')?.addEventListener('input', (e) => { S.inst = e.target.value; scheduleHistoryPush(); sched(); });
 }
 
 function currentImportTab() {
@@ -436,22 +628,27 @@ export function initZoom() {
   $('z-in')?.addEventListener('click', () => {
     S.zoom = Math.min(1.5, +(S.zoom + 0.05).toFixed(2));
     $('z-lbl').textContent = Math.round(S.zoom * 100) + '%';
-    sched();
+    renderNow();
   });
   $('z-out')?.addEventListener('click', () => {
     S.zoom = Math.max(0.2, +(S.zoom - 0.05).toFixed(2));
     $('z-lbl').textContent = Math.round(S.zoom * 100) + '%';
-    sched();
+    renderNow();
   });
-  $('z-fit')?.addEventListener('click', fitZoom);
+  $('z-fit')?.addEventListener('click', () => fitZoom(true));
 
   $$('#pv-mode .pill').forEach((p) =>
     p.addEventListener('click', () => {
-      $$('#pv-mode .pill').forEach((x) => x.classList.remove('on'));
-      p.classList.add('on');
+      $$('#pv-mode .pill').forEach((x) => {
+        const on = x === p;
+        x.classList.toggle('on', on);
+        if (x.tagName === 'BUTTON') x.setAttribute('aria-pressed', on ? 'true' : 'false');
+      });
       S.viewMode = p.dataset.m;
-      fitZoom();
-      sched();
+      clearAutoFit();
+      applyVars();
+      fitZoom(false);
+      renderNow();
     })
   );
 }
@@ -461,48 +658,50 @@ export function initResize() {
   const sidebar = $('sidebar');
   const secsCont = $('secs');
   if (!handle || !sidebar) return;
-  let dragging = false, startX = 0, startW = 0;
+  let dragging = false, startX = 0, startW = 0, activePointerId = null;
 
   const startDrag = (e) => {
+    if (dragging) return;
     dragging = true;
-    startX = e.type.includes('mouse') ? e.clientX : e.touches[0].clientX;
+    activePointerId = e.pointerId;
+    startX = e.clientX;
     startW = sidebar.offsetWidth;
     handle.classList.add('dragging');
+    handle.setPointerCapture?.(e.pointerId);
     document.body.style.cursor = 'col-resize';
     document.body.style.userSelect = 'none';
   };
   const doDrag = (e) => {
-    if (!dragging) return;
-    const clientX = e.type.includes('mouse') ? e.clientX : e.touches[0].clientX;
-    const newW = Math.max(280, Math.min(window.innerWidth * 0.8, startW + (clientX - startX)));
+    if (!dragging || (activePointerId !== null && e.pointerId !== activePointerId)) return;
+    const minW = Math.min(280, Math.max(220, window.innerWidth * 0.35));
+    const newW = Math.max(minW, Math.min(window.innerWidth * 0.8, startW + (e.clientX - startX)));
     sidebar.style.width = newW + 'px';
     if (newW / window.innerWidth > 0.5) secsCont.classList.add('two-col');
     else secsCont.classList.remove('two-col');
   };
-  const endDrag = () => {
-    if (!dragging) return;
+  const endDrag = (e) => {
+    if (!dragging || (e && activePointerId !== null && e.pointerId !== activePointerId)) return;
     dragging = false;
+    activePointerId = null;
     handle.classList.remove('dragging');
     document.body.style.cursor = '';
     document.body.style.userSelect = '';
-    setTimeout(fitZoom, 50);
+    setTimeout(() => fitZoom(true), 40);
   };
 
-  handle.addEventListener('mousedown', startDrag);
-  document.addEventListener('mousemove', doDrag);
-  document.addEventListener('mouseup', endDrag);
-  handle.addEventListener('touchstart', startDrag, { passive: true });
-  document.addEventListener('touchmove', doDrag, { passive: true });
-  document.addEventListener('touchend', endDrag);
+  handle.addEventListener('pointerdown', startDrag);
+  handle.addEventListener('pointermove', doDrag);
+  handle.addEventListener('pointerup', endDrag);
+  handle.addEventListener('pointercancel', endDrag);
 }
 
-export function rebuildSecs() {
+export function rebuildSecs({ recordHistory = true } = {}) {
   const c = $('secs');
   if (!c) return;
   c.innerHTML = '';
   S.sections.forEach((sec, idx) => c.appendChild(mkSecCard(sec, idx)));
   recalc();
-  pushHistory();
+  if (recordHistory) pushHistory();
 }
 
 function mkSecCard(sec, idx) {
@@ -554,7 +753,7 @@ function mkSecCard(sec, idx) {
   card.innerHTML = `
     <div class="card-hdr ${isHidden ? '' : 'open'}" id="hdr${sec.id}">
       <svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg>
-      <span class="card-ttl">বিভাগ '${letter}' · ${typeLabel}</span>
+      <span class="card-ttl">${isBnLabels() ? `বিভাগ '${letter}'` : `Section '${letter}'`} · ${typeLabel}</span>
       <span class="chip">${chipText}</span>
       <div style="display:flex; gap:3px" class="no-print">
         <button class="btn btn-ghost btn-xs move-sec-up" title="Move Up">↑</button>
@@ -586,9 +785,9 @@ function mkSecCard(sec, idx) {
         </div>
         <div class="fgrp" style="flex:1 1 100px; min-width:90px; ${sec.type !== 'mcq' ? 'display:none' : ''}" id="os-wrap-${sec.id}">
           <label class="flabel">Opt Style</label>
-          <div class="pill-group sec-os">
-            <div class="pill ${sec.os === 'bn' ? 'on' : ''}" data-v="bn" style="flex:1; text-align:center">ক খ</div>
-            <div class="pill ${sec.os === 'en' ? 'on' : ''}" data-v="en" style="flex:1; text-align:center">a b</div>
+          <div class="pill-group sec-os" role="group" aria-label="Option style">
+            <button type="button" class="pill ${sec.os === 'bn' ? 'on' : ''}" data-v="bn" aria-pressed="${sec.os === 'bn' ? 'true' : 'false'}" style="flex:1; text-align:center">ক খ</button>
+            <button type="button" class="pill ${sec.os === 'en' ? 'on' : ''}" data-v="en" aria-pressed="${sec.os === 'en' ? 'true' : 'false'}" style="flex:1; text-align:center">a b</button>
           </div>
         </div>
       </div>
@@ -634,20 +833,42 @@ function mkSecCard(sec, idx) {
     if (isDefault) sec.heading = getDefaultHeading(sec.type, sec.mpq, S.paperLang);
     rebuildSecs(); sched();
   });
-  card.querySelector('.sec-mpq').addEventListener('input', (e) => { sec.mpq = parseFloat(e.target.value) || 1; recalc(); sched(); });
+  const refreshChip = () => {
+    const chipEl = card.querySelector('.chip');
+    if (!chipEl) return;
+    if (!sec.questions.length) { chipEl.textContent = 'Empty'; return; }
+    const cq = sec.answerAny && sec.answerAny <= actualCount ? sec.answerAny : actualCount;
+    chipEl.textContent = `${sec.mpq}×${cq}=${(sec.mpq || 0) * cq}`;
+  };
+  card.querySelector('.sec-mpq').addEventListener('input', (e) => {
+    sec.mpq = parseFloat(e.target.value) || 1;
+    refreshChip();
+    recalc(); sched();
+  });
   card.querySelector('.sec-aany').addEventListener('input', (e) => {
     const v = parseInt(e.target.value, 10);
     sec.answerAny = v && v > 0 && v <= actualCount ? v : null;
+    refreshChip();
     recalc(); sched();
   });
   card.querySelector('.sec-ag')?.addEventListener('input', (e) => { sec.ansGap = parseInt(e.target.value, 10) || 0; sched(); });
 
   card.querySelectorAll('.sec-os .pill').forEach((p) =>
     p.addEventListener('click', () => {
-      card.querySelectorAll('.sec-os .pill').forEach((x) => x.classList.remove('on'));
-      p.classList.add('on');
+      card.querySelectorAll('.sec-os .pill').forEach((x) => {
+        const on = x === p;
+        x.classList.toggle('on', on);
+        if (x.tagName === 'BUTTON') x.setAttribute('aria-pressed', on ? 'true' : 'false');
+      });
       sec.os = p.dataset.v;
-      sched();
+      const letters = sec.os === 'en' ? EN_O : BN_O;
+      card.querySelectorAll('.opt-grid').forEach((grid) => {
+        grid.querySelectorAll('.opt-ltr').forEach((el, i) => {
+          if (letters[i]) el.textContent = letters[i];
+        });
+      });
+      pushHistory();
+      renderNow();
     })
   );
 
@@ -764,7 +985,7 @@ function mkQItem(q, qi, sec, si, cont, qNum, isOrChild, isLinking) {
             <div class="opt-grid">${optsHtml}</div>
           </div>
           <div class="img-slot no-print" title="Click to add image (optional)">
-            ${q.img ? `<img src="${q.img}" alt=""/>` : '<span style="line-height:1.4">+<br>Image</span>'}
+            ${q.img ? `<img src="${esc(getDisplayAssetUrl(q.img))}" alt=""/>` : '<span style="line-height:1.4">+<br>Image</span>'}
             <input type="file" accept="image/*" hidden class="qi-file"/>
           </div>
         </div>
@@ -902,7 +1123,7 @@ function renderExtras(q, cont) {
         : '';
 
     if (ex.type === 'image') {
-      d.innerHTML = `${alignUI}${del}${szSlider}<div style="font-size:9px;color:var(--t3);margin-bottom:3px">📎 Image below question</div><img src="${ex.data}" style="max-height:70px;max-width:100%;object-fit:contain;display:block;margin:0 auto;"/>`;
+      d.innerHTML = `${alignUI}${del}${szSlider}<div style="font-size:9px;color:var(--t3);margin-bottom:3px">📎 Image below question</div><img src="${esc(getDisplayAssetUrl(ex.data))}" style="max-height:70px;max-width:100%;object-fit:contain;display:block;margin:0 auto;"/>`;
     } else if (ex.type === 'table') {
       const rc = ex.rows.length;
       const cc = ex.rows[0] ? ex.rows[0].length : 0;
@@ -915,20 +1136,33 @@ function renderExtras(q, cont) {
         )
         .join('');
       d.innerHTML = `${alignUI}${del}<div style="font-size:9px;color:var(--t3);margin-bottom:4px">⊞ Table ${rc}×${cc}</div><div class="inline-tbl-wrap"><table class="inline-tbl">${rowsHtml}</table></div>`;
-      const autoGrowCell = (el) => {
-        el.style.height = 'auto';
-        el.style.height = el.scrollHeight + 'px';
+      const autoGrowCell = (el, allowShrink = false) => {
+        if (el._growRaf) cancelAnimationFrame(el._growRaf);
+        el._growRaf = requestAnimationFrame(() => {
+          el._growRaf = 0;
+          if (allowShrink) {
+            el.style.height = 'auto';
+            el.style.height = el.scrollHeight + 'px';
+          } else if (el.scrollHeight > el.clientHeight) {
+            el.style.height = el.scrollHeight + 'px';
+          }
+        });
       };
       d.querySelectorAll('.tbl-cell').forEach((inp) => {
-        autoGrowCell(inp);
+        inp._prevLen = inp.value.length;
+        autoGrowCell(inp, true);
         inp.addEventListener('input', (e) => {
-          autoGrowCell(e.target);
-          ex.rows[+e.target.dataset.r][+e.target.dataset.c] = e.target.value;
+          const el = e.target;
+          const curLen = el.value.length;
+          autoGrowCell(el, curLen < (el._prevLen || 0));
+          el._prevLen = curLen;
+          ex.rows[+el.dataset.r][+el.dataset.c] = el.value;
+          scheduleHistoryPush();
           sched();
         });
       });
     } else if (ex.type === 'diagram') {
-      d.innerHTML = `${alignUI}${del}${szSlider}<div style="font-size:9px;color:var(--t3);margin-bottom:3px">✏ Diagram</div><img src="${ex.png}" style="max-height:70px;max-width:100%;object-fit:contain;display:block;margin:0 auto;"/>`;
+      d.innerHTML = `${alignUI}${del}${szSlider}<div style="font-size:9px;color:var(--t3);margin-bottom:3px">✏ Diagram</div><img src="${esc(getDisplayAssetUrl(ex.png))}" style="max-height:70px;max-width:100%;object-fit:contain;display:block;margin:0 auto;"/>`;
     } else if (ex.type === 'labeled') {
       const ptrsHtml = (ex.pointers || [])
         .map(
@@ -939,7 +1173,7 @@ function renderExtras(q, cont) {
         <div style="display:flex; flex-direction:row; gap:8px; padding-bottom:15px;">
           <div style="flex:1;">
             <div class="img-slot ptr-img-slot" data-xi="${idx}" style="width:100%; height:80px">
-              ${ex.data ? `<img src="${ex.data}" alt=""/>` : '<span>+<br>Image</span>'}
+              ${ex.data ? `<img src="${esc(getDisplayAssetUrl(ex.data))}" alt=""/>` : '<span>+<br>Image</span>'}
               <input type="file" accept="image/*" hidden class="lbl-file"/>
             </div>
           </div>
@@ -960,14 +1194,14 @@ function renderExtras(q, cont) {
 
       d.querySelector('.ptr-add').addEventListener('click', () => {
         ex.pointers.push({ label: getPtrLbl(ex.ptrType || 'i', ex.pointers.length), blank: true });
-        renderExtras(q, cont); sched();
+        renderExtras(q, cont); pushHistory(); sched();
       });
-      d.querySelector('.ptr-type-sel').addEventListener('change', (e) => { ex.ptrType = e.target.value; sched(); });
+      d.querySelector('.ptr-type-sel').addEventListener('change', (e) => { ex.ptrType = e.target.value; pushHistory(); sched(); });
       d.querySelectorAll('.ptr-del').forEach((btn) =>
-        btn.addEventListener('click', (e) => { ex.pointers.splice(+e.target.dataset.pi, 1); renderExtras(q, cont); sched(); })
+        btn.addEventListener('click', (e) => { ex.pointers.splice(+e.target.dataset.pi, 1); renderExtras(q, cont); pushHistory(); sched(); })
       );
       d.querySelectorAll('.ptr-lbl').forEach((inp) =>
-        inp.addEventListener('input', (e) => { ex.pointers[+e.target.dataset.pi].label = e.target.value; sched(); })
+        inp.addEventListener('input', (e) => { ex.pointers[+e.target.dataset.pi].label = e.target.value; scheduleHistoryPush(); sched(); })
       );
       const slot = d.querySelector('.ptr-img-slot');
       const fi = d.querySelector('.lbl-file');
@@ -976,17 +1210,17 @@ function renderExtras(q, cont) {
         const f = e.target.files[0];
         if (!f) return;
         const r = new FileReader();
-        r.onload = (ev) => { ex.data = ev.target.result; renderExtras(q, cont); sched(); };
+        r.onload = (ev) => { ex.data = ev.target.result; renderExtras(q, cont); pushHistory(); sched(); };
         r.readAsDataURL(f);
       });
     }
 
-    d.querySelector('.extra-del').addEventListener('click', (e) => { q.extra.splice(+e.target.dataset.xi, 1); renderExtras(q, cont); sched(); });
+    d.querySelector('.extra-del').addEventListener('click', (e) => { q.extra.splice(+e.target.dataset.xi, 1); renderExtras(q, cont); pushHistory(); sched(); });
     d.querySelectorAll('.extra-align-btn').forEach((btn) =>
-      btn.addEventListener('click', (e) => { q.extra[+e.target.dataset.xi].align = e.target.dataset.val; renderExtras(q, cont); sched(); })
+      btn.addEventListener('click', (e) => { q.extra[+e.target.dataset.xi].align = e.target.dataset.val; renderExtras(q, cont); pushHistory(); sched(); })
     );
     d.querySelectorAll('.ex-size-inp').forEach((inp) =>
-      inp.addEventListener('input', (e) => { q.extra[+e.target.dataset.xi].size = parseInt(e.target.value, 10); sched(); })
+      inp.addEventListener('input', (e) => { q.extra[+e.target.dataset.xi].size = parseInt(e.target.value, 10); scheduleHistoryPush(); sched(); })
     );
     cont.appendChild(d);
   });
@@ -999,23 +1233,27 @@ function addExtraImg(q, cont) {
     const f = e.target.files[0];
     if (!f) return;
     const r = new FileReader();
-    r.onload = (ev) => { q.extra.push({ type: 'image', data: ev.target.result, size: 60, align: 'right' }); renderExtras(q, cont); sched(); };
+    r.onload = (ev) => { q.extra.push({ type: 'image', data: ev.target.result, size: 60, align: 'right' }); renderExtras(q, cont); pushHistory(); sched(); };
     r.readAsDataURL(f);
   });
   document.body.appendChild(inp); inp.click(); inp.remove();
 }
 
 function addExtraTbl(q, cont) {
-  const rows = parseInt(prompt('Number of rows?', '3') || '3', 10);
-  const cols = parseInt(prompt('Number of columns?', '3') || '3', 10);
+  const rawRows = prompt('Number of rows?', '3');
+  if (rawRows === null) return;
+  const rawCols = prompt('Number of columns?', '3');
+  if (rawCols === null) return;
+  const rows = parseInt(rawRows, 10);
+  const cols = parseInt(rawCols, 10);
   if (!rows || !cols || rows < 1 || cols < 1 || rows > 30 || cols > 12) { toast('Invalid table size.', 'warn'); return; }
   q.extra.push({ type: 'table', rows: Array.from({ length: rows }, () => Array(cols).fill('')), align: 'center' });
-  renderExtras(q, cont); sched();
+  renderExtras(q, cont); pushHistory(); sched();
 }
 
 function addExtraLabeled(q, cont) {
   q.extra.push({ type: 'labeled', data: null, align: 'right', size: 60, pointers: [{ label: 'i', blank: true }], ptrType: 'i' });
-  renderExtras(q, cont); sched();
+  renderExtras(q, cont); pushHistory(); sched();
 }
 
 let _dQ = null, _dCont = null, _drawing = false, _snap = null, _sx = 0, _sy = 0, _tool = 'free';
@@ -1111,6 +1349,7 @@ export function initDiagramModal() {
     if (_dQ) {
       _dQ.extra.push({ type: 'diagram', png, size: 60, align: 'center' });
       renderExtras(_dQ, _dCont);
+      pushHistory();
       sched();
     }
     $('dia-modal').classList.remove('show');
@@ -1133,16 +1372,29 @@ export function initInfoAndExports() {
 
   $('ex-qpf')?.addEventListener('click', (e) => {
     e.preventDefault();
+    saveQpToLibrary();
     safeDownload(new Blob([serializeQPF(S)], { type: 'text/plain;charset=utf-8' }), exFname('qpf'));
     toast('QPF backup saved!', 'success');
   });
   $('ex-cbt')?.addEventListener('click', (e) => {
     e.preventDefault();
+    saveQpToLibrary();
     safeDownload(new Blob([qpfStateToCbtString(S)], { type: 'text/plain;charset=utf-8' }), exFname('cbt'));
     toast('Converted & saved as .cbt!', 'success');
   });
-  $('ex-odt')?.addEventListener('click', (e) => { e.preventDefault(); exportODT(); });
+  $('ex-odt')?.addEventListener('click', async (e) => {
+    e.preventDefault();
+    saveQpToLibrary();
+    try {
+      await loadJSZip();
+      const { exportODT } = await import('./export-odt.js');
+      exportODT();
+    } catch (err) {
+      toast('Could not load ODT exporter: ' + (err.message || err), 'error');
+    }
+  });
   $('ex-pdf')?.addEventListener('click', () => {
+    saveQpToLibrary();
     const origTitle = document.title;
     const ori = getActiveOrient();
     let pStyle = document.getElementById('dynamic-print-page');
@@ -1151,7 +1403,7 @@ export function initInfoAndExports() {
       pStyle.id = 'dynamic-print-page';
       document.head.appendChild(pStyle);
     }
-    pStyle.textContent = `@page { size: A4 ${ori}; margin: 0; }`;
+    pStyle.textContent = getPrintPageRule();
     document.documentElement.classList.remove('print-portrait', 'print-landscape');
     document.documentElement.classList.add('print-' + ori);
     document.title = exFname('pdf').replace('.pdf', '');
@@ -1192,8 +1444,9 @@ export function initMathQuickBar() {
       { label: 'θ', snippet: '[SYM:theta]', cursorBack: 0 }
     ],
     '.q-txt, .opt-f, .tbl-cell',
-    (activeEl, insertCb) => {
+    async (activeEl, insertCb) => {
       const sel = activeEl ? activeEl.value.slice(activeEl.selectionStart || 0, activeEl.selectionEnd || 0) : '';
+      const { openMathBuilderModal } = await import('../shared/js/math-builder.js');
       openMathBuilderModal({ mode: 'qp', initialText: sel, onInsert: insertCb });
     }
   );

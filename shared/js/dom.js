@@ -14,25 +14,82 @@ export function esc(s) {
     .replace(/'/g, '&#39;');
 }
 
-export function setTheme(t, { darkIconId = 'theme-icon-dark', lightIconId = 'theme-icon-light', storageKey = 'qpm-theme' } = {}) {
-  document.documentElement.dataset.theme = t;
-  document.documentElement.setAttribute('data-theme', t);
-  try { localStorage.setItem(storageKey, t); } catch (_) {}
+export function getSystemTheme() {
+  if (typeof window !== 'undefined' && window.matchMedia) {
+    return window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+  }
+  return 'dark';
+}
+
+export function getThemePreference(storageKey = 'qpm-theme') {
+  try {
+    const raw = localStorage.getItem(storageKey);
+    if (raw === 'light' || raw === 'dark' || raw === 'auto') return raw;
+  } catch (_) {}
+  return 'auto';
+}
+
+export function resolveTheme(pref) {
+  if (pref === 'light' || pref === 'dark') return pref;
+  return getSystemTheme();
+}
+
+function applyThemeToDom(theme, { darkIconId = 'theme-icon-dark', lightIconId = 'theme-icon-light' } = {}) {
+  document.documentElement.dataset.theme = theme;
+  document.documentElement.setAttribute('data-theme', theme);
+  const themeColor = theme === 'light' ? '#f0f4fc' : '#080d1a';
+  let meta = document.querySelector('meta[name="theme-color"]');
+  if (!meta && document.head) {
+    meta = document.createElement('meta');
+    meta.name = 'theme-color';
+    document.head.appendChild(meta);
+  }
+  if (meta) meta.setAttribute('content', themeColor);
   const dIcon = $(darkIconId);
   const lIcon = $(lightIconId);
-  if (dIcon) dIcon.style.display = t === 'dark' ? '' : 'none';
-  if (lIcon) lIcon.style.display = t === 'light' ? '' : 'none';
+  if (dIcon) dIcon.style.display = theme === 'dark' ? '' : 'none';
+  if (lIcon) lIcon.style.display = theme === 'light' ? '' : 'none';
+}
+
+export function setTheme(t, opts = {}) {
+  const storageKey = opts.storageKey || 'qpm-theme';
+  const pref = (t === 'light' || t === 'dark') ? t : 'auto';
+  try {
+    if (pref === 'auto') {
+      localStorage.removeItem(storageKey);
+    } else {
+      localStorage.setItem(storageKey, pref);
+    }
+  } catch (_) {}
+  const effective = resolveTheme(pref);
+  applyThemeToDom(effective, opts);
+  if (typeof opts.onChange === 'function') opts.onChange(effective, pref);
+  return effective;
 }
 
 export function initTheme(opts = {}) {
   const storageKey = opts.storageKey || 'qpm-theme';
-  let saved = opts.defaultTheme || 'dark';
-  try { saved = localStorage.getItem(storageKey) || saved; } catch (_) {}
-  setTheme(saved, opts);
+  const pref = getThemePreference(storageKey);
+  applyThemeToDom(resolveTheme(pref), opts);
+
+  if (typeof window !== 'undefined' && window.matchMedia) {
+    const mq = window.matchMedia('(prefers-color-scheme: light)');
+    const onSystemChange = () => {
+      const curPref = getThemePreference(storageKey);
+      if (curPref === 'auto') {
+        const eff = getSystemTheme();
+        applyThemeToDom(eff, opts);
+        if (typeof opts.onChange === 'function') opts.onChange(eff, 'auto');
+      }
+    };
+    if (mq.addEventListener) mq.addEventListener('change', onSystemChange);
+    else if (mq.addListener) mq.addListener(onSystemChange);
+  }
+
   const btn = $(opts.btnId || 'theme-btn');
   if (btn) {
     btn.addEventListener('click', () => {
-      const cur = document.documentElement.dataset.theme || document.documentElement.getAttribute('data-theme') || 'dark';
+      const cur = document.documentElement.dataset.theme || document.documentElement.getAttribute('data-theme') || getSystemTheme();
       setTheme(cur === 'dark' ? 'light' : 'dark', opts);
     });
   }

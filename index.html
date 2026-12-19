@@ -4,14 +4,13 @@
   <meta charset="UTF-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
   <meta name="theme-color" content="#080d1a"/>
+  <script>(function(){try{var p=localStorage.getItem('qpm-theme');var t=(p==='light'||p==='dark')?p:(window.matchMedia&&window.matchMedia('(prefers-color-scheme: light)').matches?'light':'dark');document.documentElement.setAttribute('data-theme',t);document.documentElement.dataset.theme=t;var m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute('content',t==='light'?'#f0f4fc':'#080d1a');}catch(e){}})();</script>
   <title>প্রশ্নপত্র &amp; CBT Suite — Offline Exam &amp; PDF Workspace</title>
   <link rel="manifest" href="./manifest.webmanifest"/>
   <link rel="icon" href="./logo.png" type="image/png"/>
   <link rel="stylesheet" href="./shared/css/fonts.css"/>
   <link rel="stylesheet" href="./shared/css/tokens.css"/>
   <link rel="stylesheet" href="./shared/css/animations.css"/>
-  <link rel="stylesheet" href="./libs/katex.min.css"/>
-  <script defer src="./libs/katex.min.js"></script>
   <style>
     body {
       font-family: var(--font-ui);
@@ -48,25 +47,25 @@
       width: 100%;
       max-width: 1140px;
       margin: 0 auto;
-      padding: 26px 16px 48px;
+      padding: 16px 14px 36px;
       display: flex;
       flex-direction: column;
-      gap: 24px;
+      gap: 16px;
     }
     .hero {
       position: relative;
-      background: radial-gradient(circle at top right, rgba(91, 80, 240, 0.18), transparent 55%), var(--bg1);
+      background: radial-gradient(circle at top right, rgba(91, 80, 240, 0.16), transparent 55%), var(--bg1);
       border: 1px solid var(--border);
-      border-radius: 14px;
-      padding: 28px 24px;
+      border-radius: 16px;
+      padding: 20px 20px;
       box-shadow: var(--shadow2);
       display: grid;
       grid-template-columns: 1.2fr 0.9fr;
-      gap: 22px;
+      gap: 16px;
       align-items: center;
     }
     @media (max-width: 840px) {
-      .hero { grid-template-columns: 1fr; padding: 20px 16px; }
+      .hero { grid-template-columns: 1fr; padding: 16px 14px; }
     }
     .hero-eyebrow {
       display: inline-flex;
@@ -170,16 +169,16 @@
     .bento {
       display: grid;
       grid-template-columns: repeat(12, 1fr);
-      gap: 14px;
+      gap: 12px;
     }
     .bento-card {
       background: var(--bg1);
       border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 18px;
+      border-radius: 14px;
+      padding: 14px 16px;
       display: flex;
       flex-direction: column;
-      gap: 10px;
+      gap: 8px;
       box-shadow: var(--shadow3);
       transition: border-color .2s, transform .2s;
     }
@@ -188,12 +187,15 @@
       transform: translateY(-2px);
     }
     .bento-wide { grid-column: span 6; }
+    .bento-core { grid-column: span 4; }
     .bento-pdf { grid-column: span 3; }
     @media (max-width: 920px) {
       .bento-wide { grid-column: span 12; }
+      .bento-core { grid-column: span 6; }
       .bento-pdf { grid-column: span 6; }
     }
     @media (max-width: 560px) {
+      .bento-core { grid-column: span 12; }
       .bento-pdf { grid-column: span 12; }
       .hub-pill-status { display: none; }
     }
@@ -206,37 +208,139 @@
     .card-badge {
       font-size: 10.5px;
       font-weight: 700;
-      padding: 3px 8px;
+      padding: 3px 9px;
       border-radius: 999px;
       background: rgba(91, 80, 240, 0.14);
       color: var(--accent3);
       border: 1px solid rgba(91, 80, 240, 0.3);
     }
-    .card-icon { font-size: 24px; line-height: 1; }
+    .card-icon { font-size: 22px; line-height: 1; }
     .bento-card h3 {
-      font-size: 16px;
+      font-size: 15.5px;
       font-weight: 700;
       color: var(--t1);
     }
     .bento-card p {
       font-size: 12.5px;
       color: var(--t2);
-      line-height: 1.55;
+      line-height: 1.5;
       flex: 1;
     }
     .card-actions {
       display: flex;
       flex-wrap: wrap;
       gap: 8px;
-      margin-top: 4px;
+      margin-top: 2px;
     }
-    .card-actions .btn { min-height: 38px; }
+    .card-actions .btn { min-height: 36px; }
+
+    /* Saved QP & CBT Library */
+    .lib-section {
+      display: none;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .lib-section.show { display: flex; }
+    .lib-hdr {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .lib-filters {
+      display: inline-flex;
+      background: var(--bg2);
+      border: 1px solid var(--border2);
+      border-radius: 999px;
+      padding: 3px;
+      gap: 2px;
+    }
+    .lib-filter-btn {
+      border: none;
+      background: transparent;
+      color: var(--t2);
+      font-family: var(--font-ui);
+      font-size: 11px;
+      font-weight: 700;
+      padding: 4px 11px;
+      border-radius: 999px;
+      cursor: pointer;
+    }
+    .lib-filter-btn.active {
+      background: var(--accent);
+      color: #fff;
+    }
+    .lib-list {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+      gap: 10px;
+    }
+    .lib-item {
+      background: var(--bg1);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 12px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      box-shadow: var(--shadow3);
+    }
+    .lib-item-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .lib-kind {
+      font-size: 10px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      padding: 2px 8px;
+      border-radius: 999px;
+    }
+    .lib-kind.qp {
+      background: rgba(91, 80, 240, 0.14);
+      color: var(--accent3);
+      border: 1px solid rgba(91, 80, 240, 0.3);
+    }
+    .lib-kind.cbt {
+      background: rgba(16, 185, 129, 0.14);
+      color: var(--green2);
+      border: 1px solid rgba(16, 185, 129, 0.32);
+    }
+    .lib-time { font-size: 11px; color: var(--t3); }
+    .lib-title {
+      font-size: 14px;
+      font-weight: 700;
+      color: var(--t1);
+      font-family: var(--font-bn), var(--font-ui);
+      word-break: break-word;
+    }
+    .lib-meta { font-size: 11.5px; color: var(--t2); }
+    .lib-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+      margin-top: 2px;
+    }
+    .lib-empty {
+      background: var(--bg1);
+      border: 1px dashed var(--border2);
+      border-radius: 14px;
+      padding: 16px;
+      text-align: center;
+      color: var(--t2);
+      font-size: 12.5px;
+    }
 
     .hub-footer {
       text-align: center;
       font-size: 11.5px;
       color: var(--t3);
-      padding: 16px;
+      padding: 12px 16px;
       border-top: 1px solid var(--border);
     }
     .hub-footer a { color: var(--accent3); text-decoration: none; }
@@ -244,12 +348,12 @@
       display: none;
       align-items: center;
       justify-content: space-between;
-      gap: 12px;
-      padding: 12px 16px;
-      border-radius: 10px;
+      gap: 10px;
+      padding: 10px 14px;
+      border-radius: 12px;
       background: rgba(91, 80, 240, 0.12);
       border: 1px solid rgba(91, 80, 240, 0.35);
-      font-size: 12.5px;
+      font-size: 12px;
     }
     .install-banner.show { display: flex; flex-wrap: wrap; }
   </style>
@@ -326,7 +430,19 @@
       </div>
     </div>
 
-    <section class="bento-card" id="math-playground" style="padding:16px 18px;">
+    <section class="lib-section" id="saved-library" aria-label="Saved Question Papers and CBT Exams">
+      <div class="lib-hdr">
+        <h2 style="font-size:13px;font-weight:800;text-transform:uppercase;letter-spacing:0.06em;color:var(--t3);" data-i18n="savedLibrary">Saved QP &amp; CBT Library</h2>
+        <div class="lib-filters" role="group" aria-label="Filter saved items">
+          <button type="button" class="lib-filter-btn active" data-kind="all">All</button>
+          <button type="button" class="lib-filter-btn" data-kind="qp">QP</button>
+          <button type="button" class="lib-filter-btn" data-kind="cbt">CBT</button>
+        </div>
+      </div>
+      <div id="lib-list" class="lib-list"></div>
+    </section>
+
+    <section class="bento-card" id="math-playground" style="padding:14px 16px;">
       <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
         <strong style="font-size:13px;color:var(--t1);">⚡ Live Math &amp; Chemistry Playground</strong>
         <div style="display:flex;gap:6px;flex-wrap:wrap;">
@@ -345,7 +461,7 @@
       <h2 data-i18n="coreApps">Core Authoring Suites</h2>
     </div>
     <section class="bento">
-      <article class="bento-card bento-wide">
+      <article class="bento-card bento-core">
         <div class="card-top">
           <span class="card-icon">📝</span>
           <span class="card-badge">QPF v1.1 · A4 / Booklet / ODT</span>
@@ -358,7 +474,7 @@
         </div>
       </article>
 
-      <article class="bento-card bento-wide">
+      <article class="bento-card bento-core">
         <div class="card-top">
           <span class="card-icon">💻</span>
           <span class="card-badge">NTA / JEE / NEET Style · Single HTML</span>
@@ -369,6 +485,18 @@
           <a class="btn btn-primary btn-sm" href="./cbt/cbt_index.html" data-i18n="launchCbt">Launch CBT Builder</a>
           <a class="btn btn-ghost btn-sm" href="./cbt/cbt_index.html?sample=cbt" data-i18n="sampleCbt">Try Sample CBT</a>
           <a class="btn btn-ghost btn-sm" href="./cbt/Last.html" target="_blank">▶ Demo Runtime</a>
+        </div>
+      </article>
+
+      <article class="bento-card bento-core">
+        <div class="card-top">
+          <span class="card-icon">🎨</span>
+          <span class="card-badge">Draw.Chat · Interactive</span>
+        </div>
+        <h3 data-i18n="wbTitle">Whiteboard Studio</h3>
+        <p data-i18n="wbDesc">Full-screen collaborative drawing and teaching board powered by Draw.Chat, integrated directly inside your suite.</p>
+        <div class="card-actions">
+          <a class="btn btn-primary btn-sm" href="./whiteboard.html" data-i18n="launchWb">Open Whiteboard</a>
         </div>
       </article>
     </section>
@@ -399,10 +527,10 @@
       </article>
 
       <article class="bento-card bento-pdf">
-        <div class="card-top"><span class="card-icon">🩹</span><span class="card-badge">Mask Box</span></div>
-        <h3>PDF Redact / Mask</h3>
-        <p>Cover unwanted headers, footers, or watermark boxes with solid fills.</p>
-        <div class="card-actions"><a class="btn btn-ghost btn-sm" href="./pdf-watermark-detect.html">Open Tool →</a></div>
+        <div class="card-top"><span class="card-icon">🧹</span><span class="card-badge">Detect &amp; Clean</span></div>
+        <h3>PDF Watermark Cleaner</h3>
+        <p>Detect repeated watermarks, stamps, and hidden layers, review them, and remove them directly from the PDF content.</p>
+        <div class="card-actions"><a class="btn btn-ghost btn-sm" href="./pdf-watermark-clean.html">Open Tool →</a></div>
       </article>
     </section>
   </main>
@@ -430,7 +558,9 @@
   <script type="module">
     import { $, initTheme, initDrawer, toast } from './shared/js/dom.js';
     import { renderTok } from './shared/js/math-pipeline.js';
+    import { loadKatex, hasMathMarkup } from './shared/js/lazy-loaders.js';
     import { initSiteRuntime, animateLiveReveal } from './shared/js/site-prefs.js';
+    import { isLibraryEnabled, listLibraryItems, deleteLibraryItem, formatRelativeTime } from './shared/js/library-store.js';
 
     initTheme({ btnId: 'theme-btn', darkIconId: 'theme-icon-dark', lightIconId: 'theme-icon-light', storageKey: 'qpm-theme' });
     initSiteRuntime();
@@ -453,7 +583,11 @@
         launchCbt: 'CBT Builder খুলুন',
         sampleCbt: 'নমুনা CBT দেখুন',
         pwaPrompt: 'অফলাইন ব্যবহারের জন্য প্রশ্নপত্র ও CBT Suite ইনস্টল করুন।',
-        pwaBtn: 'ইনস্টল করুন'
+        pwaBtn: 'ইনস্টল করুন',
+        savedLibrary: 'সংরক্ষিত QP ও CBT তালিকা',
+        wbTitle: 'হোয়াইটবোর্ড স্টুডিও',
+        wbDesc: 'Draw.Chat পরিচালিত পূর্ণ-স্ক্রিন ইন্টারঅ্যাক্টিভ হোয়াইটবোর্ড সরাসরি অ্যাপের ভেতরেই।',
+        launchWb: 'হোয়াইটবোর্ড খুলুন'
       },
       en: {
         eyebrow: '100% Client-Side · Bengali & English STEM',
@@ -471,7 +605,11 @@
         launchCbt: 'Launch CBT Builder',
         sampleCbt: 'Try Sample CBT',
         pwaPrompt: 'Install প্রশ্নপত্র & CBT Suite on your device for instant offline access.',
-        pwaBtn: 'Install App'
+        pwaBtn: 'Install App',
+        savedLibrary: 'Saved QP & CBT Library',
+        wbTitle: 'Whiteboard Studio',
+        wbDesc: 'Full-screen collaborative drawing and teaching board powered by Draw.Chat, integrated directly inside your suite.',
+        launchWb: 'Open Whiteboard'
       }
     };
 
@@ -600,16 +738,24 @@
       }
     } catch (_) {}
 
-    // Live Math & Chemistry Playground
+    // Live Math & Chemistry Playground (KaTeX lazy-loaded seamlessly in background)
     let _prevPgLen = 0;
+    let _pgKatexLoading = false;
     const renderPlayground = (animate = false) => {
       const inp = $('pg-input');
       const out = $('pg-output');
       if (!inp || !out) return;
-      const curLen = inp.value.length;
-      out.innerHTML = renderTok(inp.value, globalThis.katex, { preserveNewlines: false, allowDollar: true });
+      const val = inp.value;
+      const curLen = val.length;
+      out.innerHTML = renderTok(val, globalThis.katex, { preserveNewlines: false, allowDollar: true });
       if (animate) animateLiveReveal(out, _prevPgLen, curLen);
       _prevPgLen = curLen;
+      if (!globalThis.katex && !_pgKatexLoading && hasMathMarkup(val)) {
+        _pgKatexLoading = true;
+        loadKatex()
+          .then(() => { _pgKatexLoading = false; renderPlayground(false); })
+          .catch(() => { _pgKatexLoading = false; });
+      }
     };
     $('pg-input')?.addEventListener('input', () => renderPlayground(true));
     document.querySelectorAll('.pg-chip').forEach((btn) =>
@@ -619,7 +765,6 @@
         renderPlayground(true);
       })
     );
-    window.addEventListener('load', () => renderPlayground(false));
     renderPlayground(false);
 
     // PWA install prompt & Service Worker registration
@@ -661,6 +806,124 @@
       }
     }
 
+    // Saved QP & CBT Library (shown when installed as PWA OR offline cache is enabled)
+    let _libKind = 'all';
+    async function renderSavedLibrary() {
+      const sec = $('saved-library');
+      const listEl = $('lib-list');
+      if (!sec || !listEl) return;
+      if (!isLibraryEnabled()) {
+        sec.classList.remove('show');
+        listEl.innerHTML = '';
+        return;
+      }
+      sec.classList.add('show');
+      const items = await listLibraryItems(_libKind);
+      listEl.innerHTML = '';
+      if (!items.length) {
+        const empty = document.createElement('div');
+        empty.className = 'lib-empty';
+        empty.style.gridColumn = '1 / -1';
+        empty.textContent = _libKind === 'all'
+          ? 'No saved question papers or CBT exams yet. Create or export one and it will appear here automatically.'
+          : `No saved ${_libKind.toUpperCase()} items yet.`;
+        listEl.appendChild(empty);
+        return;
+      }
+      items.forEach((item) => {
+        const card = document.createElement('article');
+        card.className = 'lib-item';
+
+        const top = document.createElement('div');
+        top.className = 'lib-item-top';
+        const badge = document.createElement('span');
+        badge.className = `lib-kind ${item.kind}`;
+        badge.textContent = item.kind === 'cbt' ? 'CBT Exam' : 'QP Paper';
+        const time = document.createElement('span');
+        time.className = 'lib-time';
+        time.textContent = formatRelativeTime(item.updatedAt);
+        top.append(badge, time);
+
+        const title = document.createElement('div');
+        title.className = 'lib-title';
+        title.textContent = item.title || (item.kind === 'cbt' ? 'Untitled CBT Exam' : 'Untitled Question Paper');
+
+        const meta = document.createElement('div');
+        meta.className = 'lib-meta';
+        const parts = [`${item.secCount || 0} sec`, `${item.qCount || 0} Qs`];
+        if (item.subtitle) parts.unshift(item.subtitle);
+        meta.textContent = parts.join(' · ');
+
+        const actions = document.createElement('div');
+        actions.className = 'lib-actions';
+
+        const editBtn = document.createElement('button');
+        editBtn.type = 'button';
+        editBtn.className = 'btn btn-primary btn-xs';
+        editBtn.textContent = '✏️ Edit';
+        editBtn.addEventListener('click', () => {
+          try {
+            if (item.kind === 'cbt') {
+              sessionStorage.setItem('shibu_pending_cbt_lib', item.id);
+              window.location.href = './cbt/cbt_index.html';
+            } else {
+              sessionStorage.setItem('shibu_pending_qp_lib', item.id);
+              window.location.href = './qp/index.html';
+            }
+          } catch (err) {
+            toast('Could not open item: ' + err.message, 'error');
+          }
+        });
+
+        const delBtn = document.createElement('button');
+        delBtn.type = 'button';
+        delBtn.className = 'btn btn-danger btn-xs';
+        delBtn.textContent = '🗑 Delete';
+
+        const confirmWrap = document.createElement('div');
+        confirmWrap.className = 'inline-confirm';
+        confirmWrap.style.display = 'none';
+        const msg = document.createElement('span');
+        msg.className = 'inline-confirm-msg';
+        msg.textContent = 'Delete?';
+        const yesBtn = document.createElement('button');
+        yesBtn.type = 'button';
+        yesBtn.className = 'btn btn-danger-solid btn-xs';
+        yesBtn.textContent = 'Confirm';
+        const noBtn = document.createElement('button');
+        noBtn.type = 'button';
+        noBtn.className = 'btn btn-ghost btn-xs';
+        noBtn.textContent = 'Cancel';
+        confirmWrap.append(msg, yesBtn, noBtn);
+
+        delBtn.addEventListener('click', () => {
+          delBtn.style.display = 'none';
+          confirmWrap.style.display = 'inline-flex';
+        });
+        noBtn.addEventListener('click', () => {
+          confirmWrap.style.display = 'none';
+          delBtn.style.display = '';
+        });
+        yesBtn.addEventListener('click', async () => {
+          await deleteLibraryItem(item.id);
+          toast(`Deleted "${item.title || 'item'}"`, 'info');
+          renderSavedLibrary();
+        });
+
+        actions.append(editBtn, delBtn, confirmWrap);
+        card.append(top, title, meta, actions);
+        listEl.appendChild(card);
+      });
+    }
+
+    document.querySelectorAll('.lib-filter-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        _libKind = btn.dataset.kind || 'all';
+        document.querySelectorAll('.lib-filter-btn').forEach((b) => b.classList.toggle('active', b === btn));
+        renderSavedLibrary();
+      });
+    });
+
     async function enableOfflineMode() {
       if (!canSW) {
         toast('Offline mode requires HTTPS or localhost.', 'warn');
@@ -681,7 +944,8 @@
         }
         try { localStorage.setItem('shibu_offline_enabled', '1'); } catch (_) {}
         syncOfflineBtn(true);
-        toast('Offline mode enabled! All tools & fonts cached.', 'success');
+        renderSavedLibrary();
+        toast('Offline mode enabled! All tools, fonts & Saved Library ready.', 'success');
       } catch (err) {
         syncOfflineBtn(false);
         toast('Could not enable offline mode: ' + (err.message || err), 'error');
@@ -700,6 +964,7 @@
         }
         try { localStorage.removeItem('shibu_offline_enabled'); } catch (_) {}
         syncOfflineBtn(false);
+        renderSavedLibrary();
         toast('Offline cache cleared. Site will load files on demand.', 'info');
       } catch (err) {
         toast('Error clearing cache: ' + (err.message || err), 'error');
@@ -718,6 +983,11 @@
       if (enabled) disableOfflineMode();
       else enableOfflineMode();
     });
+
+    renderSavedLibrary();
+    if (window.location.hash === '#saved-library' && isLibraryEnabled()) {
+      setTimeout(() => $('saved-library')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 100);
+    }
   </script>
 </body>
 </html>

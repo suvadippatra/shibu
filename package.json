@@ -2,9 +2,13 @@
   "name": "shibu",
   "version": "1.0.0",
   "description": "",
-  "main": "index.js",
+  "main": "server.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "dev": "node server.js",
+    "start": "node server.js",
+    "build": "node --check server.js",
+    "lint": "node --check server.js && node --test tests/*.mjs",
+    "test": "node --test tests/*.mjs"
   },
   "keywords": [],
   "author": "",

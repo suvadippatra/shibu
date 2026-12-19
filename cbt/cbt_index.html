@@ -3,15 +3,12 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#f0f4fc">
+  <script>(function(){try{var t=localStorage.getItem('qpm-theme');if(t!=='light'&&t!=='dark')t=(window.matchMedia&&window.matchMedia('(prefers-color-scheme: light)').matches)?'light':'dark';document.documentElement.setAttribute('data-theme',t);document.documentElement.dataset.theme=t;var m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute('content',t==='light'?'#f0f4fc':'#080d1a');}catch(e){}})();</script>
   <title>CBT Maker — প্রশ্নপত্র Suite</title>
   <link rel="stylesheet" href="../shared/css/fonts.css">
   <link rel="stylesheet" href="../shared/css/tokens.css">
   <link rel="stylesheet" href="../shared/css/animations.css">
-  <link rel="stylesheet" href="vendor/cropper/cropper.min.css" onerror="this.onerror=null;this.href='https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.5.13/cropper.min.css';">
-  <script src="vendor/cropper/cropper.min.js" onerror="this.onerror=null;this.src='https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.5.13/cropper.min.js';"></script>
-  <link rel="stylesheet" href="../libs/katex.min.css" onerror="this.onerror=null;this.href='https://cdn.jsdelivr.net/npm/katex@0.16.8/dist/katex.min.css';">
-  <script src="../libs/katex.min.js" onerror="this.onerror=null;this.src='https://cdn.jsdelivr.net/npm/katex@0.16.8/dist/katex.min.js';"></script>
-  <script src="../libs/auto-render.min.js" onerror="this.onerror=null;this.src='https://cdn.jsdelivr.net/npm/katex@0.16.8/dist/contrib/auto-render.min.js';"></script>
   <link rel="stylesheet" href="./css/cbt-editor.css">
 </head>
 <body>
@@ -36,6 +33,8 @@
           <button type="button" class="dropdown-item" id="menuRevealAll">🖼️ Show All Images (20s)</button>
           <button type="button" class="dropdown-item" id="menuCompile" style="color: var(--success); font-weight: bold;">🚀 Compile Final HTML</button>
           <button type="button" class="dropdown-item" id="menuHelp">❓ Help &amp; Guides</button>
+          <a class="dropdown-item" id="menu-saved-lib" href="../index.html#saved-library" style="display:none;">🗂️ Saved Library</a>
+          <a class="dropdown-item" href="../whiteboard.html">🎨 Whiteboard</a>
           <button type="button" class="dropdown-item" id="menuClear" style="color: var(--danger);">🧹 Clear Workspace (Free RAM)</button>
           <div class="dropdown-item" style="cursor:default; border-bottom: none; flex-direction: column; align-items: flex-start; gap: 6px; background: var(--bg-hover); margin-top: 5px; border-top: 1px solid var(--border);">
             <div style="display:flex; justify-content:space-between; width:100%; font-size:0.75rem; font-weight:700;">

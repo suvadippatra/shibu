@@ -260,7 +260,7 @@ export function buildAIPrompt(appState) {
 
   return `SYSTEM INSTRUCTION: You are an expert Data Extraction AI. Extract EVERY SINGLE question from the provided document and format them EXACTLY into the strict line-by-line .CBT plain-text format specified below.
 
-STRICT LINE-BREAK & FORMATTING CONTRACT (ALL LLMs — ChatGPT, Claude, Gemini, DeepSeek — MUST OBEY):
+STRICT LINE-BREAK & FORMATTING CONTRACT (ALL LLMs MUST OBEY):
 1. ONE TAG PER LINE (NEVER FLATTEN): Every directive and key ([EXAM_INFO], Agency:, Title:, Subtitle:, Duration:, Timer:, [FORMAT_WATERMARK: ...], [SECTION:...], QType:, Q:, T:, O:, A:, [IMAGE]) MUST start at column 0 on its OWN NEW LINE.
    - NEVER collapse multiple tags or options onto a single paragraph or line (NEVER write "Q: ... O: ... O: ...").
    - NEVER use markdown bullets (- O:) or bold keys (**Q:**).

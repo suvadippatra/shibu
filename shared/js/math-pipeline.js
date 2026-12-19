@@ -1,5 +1,42 @@
 /* Shared Math, Bengali Scientific Formatting, Tokenization, and Cross-Format Conversion Pipeline */
 
+/* Bounded LRU cache helpers to keep repeated formulas & live typing instantaneous */
+function createLru(max = 500) {
+  const map = new Map();
+  return {
+    get(key) {
+      if (!map.has(key)) return undefined;
+      const val = map.get(key);
+      map.delete(key);
+      map.set(key, val);
+      return val;
+    },
+    set(key, val) {
+      if (map.has(key)) map.delete(key);
+      map.set(key, val);
+      if (map.size > max) {
+        map.delete(map.keys().next().value);
+      }
+    }
+  };
+}
+
+const _chemCache = createLru(300);
+const _katexCache = createLru(600);
+const _fallbackCache = createLru(400);
+
+function renderKatexCached(latex, katexApi, { displayMode = false, output = undefined, readableFrac = false } = {}) {
+  const eq = readableFrac && !displayMode ? latex.replace(/\\frac(?![a-zA-Z])/g, '\\dfrac') : latex;
+  const cacheKey = `${displayMode ? 'D' : 'I'}|${output || 'default'}|${eq}`;
+  const hit = _katexCache.get(cacheKey);
+  if (hit !== undefined) return hit;
+  const opts = { throwOnError: false, displayMode: !!displayMode };
+  if (output) opts.output = output;
+  const rendered = katexApi.renderToString(eq, opts);
+  _katexCache.set(cacheKey, rendered);
+  return rendered;
+}
+
 export const SYM = {
   alpha: 'α', beta: 'β', gamma: 'γ', delta: 'δ', epsilon: 'ε', theta: 'θ', lambda: 'λ',
   mu: 'μ', pi: 'π', sigma: 'σ', omega: 'Ω', ohm: 'Ω', degree: '°', infinity: '∞',
@@ -112,14 +149,19 @@ export function findClosingBracket(str, contentStart) {
  * Examples: "2H2 + O2 -> 2H2O", "Ca(OH)2", "SO4^2-", "Fe^3+"
  */
 export function renderChemFormula(raw) {
-  let f = String(raw || '')
+  const key = String(raw || '');
+  const hit = _chemCache.get(key);
+  if (hit !== undefined) return hit;
+  let f = key
     .replace(/<->|<=>/g, '⇌')
     .replace(/->/g, '→');
   f = escHtml(f);
   f = f.replace(/\^\{([^}]+)\}/g, '<sup>$1</sup>');
   f = f.replace(/\^(\d*[+-]|[+-])/g, '<sup>$1</sup>');
   f = f.replace(/([A-Za-z\)\]])(\d+)/g, '$1<sub>$2</sub>');
-  return `<span class="chem-formula" style="font-style:normal;">${f}</span>`;
+  const out = `<span class="chem-formula" style="font-style:normal;">${f}</span>`;
+  _chemCache.set(key, out);
+  return out;
 }
 
 /**
@@ -185,17 +227,42 @@ export function renderTok(rawText, katexApi = globalThis.katex, options = {}) {
       continue;
     }
 
+    if (str[i] === '\\' && str[i + 1] === '*' && str[i + 2] === '*') {
+      masked += '@@ESC_DBLSTAR@@';
+      i += 3;
+      continue;
+    }
+
+    if (str[i] === '\\' && str[i + 1] === '*') {
+      masked += '@@ESC_STAR@@';
+      i += 2;
+      continue;
+    }
+
+    if (str[i] === '\\' && str[i + 1] === '_') {
+      masked += '@@ESC_USCORE@@';
+      i += 2;
+      continue;
+    }
+
     if (allowDollar && str[i] === '$') {
       const isDisplay = str[i + 1] === '$';
       const delim = isDisplay ? '$$' : '$';
       const endIdx = str.indexOf(delim, i + delim.length);
       if (endIdx !== -1) {
         const val = str.slice(i + delim.length, endIdx);
-        const idx = tokens.length;
-        tokens.push({ type: 'EQ', val, display: isDisplay });
-        masked += `@@QP_TOK_${idx}@@`;
-        i = endIdx + delim.length;
-        continue;
+        const looksLikeCurrency =
+          !isDisplay &&
+          (val.includes('\n') ||
+            /^\s|\s$/.test(val) ||
+            (!/[\\^_=+\-*/<>(){}|]/.test(val) && /^\d+(?:[.,]\d+)?\s+[a-zA-Z]{2,}/.test(val)));
+        if (!looksLikeCurrency) {
+          const idx = tokens.length;
+          tokens.push({ type: 'EQ', val, display: isDisplay });
+          masked += `@@QP_TOK_${idx}@@`;
+          i = endIdx + delim.length;
+          continue;
+        }
       }
     }
 
@@ -208,6 +275,10 @@ export function renderTok(rawText, katexApi = globalThis.katex, options = {}) {
   // WhatsApp-style **bold** and _italic_: no leading/trailing space, never crosses newline
   out = out.replace(/(^|[^\w*])\*\*([^\s*](?:[^\n*]*?[^\s*])?)\*\*(?=[^\w*]|$)/g, '$1<strong>$2</strong>');
   out = out.replace(/(^|[^\w_])_([^\s_](?:[^\n_]*?[^\s_])?)_(?=[^\w_]|$)/g, '$1<em>$2</em>');
+  out = out
+    .replace(/@@ESC_DBLSTAR@@/g, '**')
+    .replace(/@@ESC_STAR@@/g, '*')
+    .replace(/@@ESC_USCORE@@/g, '_');
   if (preserveNewlines) {
     out = out.replace(/\r?\n/g, '<br>');
   }
@@ -218,10 +289,9 @@ export function renderTok(rawText, katexApi = globalThis.katex, options = {}) {
       const eq = tok.val.trim();
       if (katexApi && typeof katexApi.renderToString === 'function') {
         try {
-          const readableEq = tok.display ? eq : eq.replace(/\\frac(?![a-zA-Z])/g, '\\dfrac');
-          replacement = katexApi.renderToString(readableEq, {
-            throwOnError: false,
-            displayMode: !!tok.display
+          replacement = renderKatexCached(eq, katexApi, {
+            displayMode: !!tok.display,
+            readableFrac: true
           });
         } catch (_) {
           replacement = `<i>${escHtml(eq)}</i>`;
@@ -250,7 +320,11 @@ export function renderTok(rawText, katexApi = globalThis.katex, options = {}) {
  * Handles Bengali digits/text upright, stacked fractions, matrices/cases, and nested braces.
  */
 export function formatMathToHTMLFallback(str, isDisplay = false) {
-  let s = String(str || '').trim();
+  const raw = String(str || '').trim();
+  const cacheKey = `${isDisplay ? 'D' : 'I'}|${raw}`;
+  const hit = _fallbackCache.get(cacheKey);
+  if (hit !== undefined) return hit;
+  let s = raw;
 
   // Matrix & Cases environments before stripping backslashes
   s = s.replace(/\\begin\{(pmatrix|bmatrix|vmatrix|matrix|cases)\}([\s\S]*?)\\end\{\1\}/g, (_, env, body) => {
@@ -339,16 +413,19 @@ export function formatMathToHTMLFallback(str, isDisplay = false) {
   // Keep Bengali Unicode characters upright (never italicize conjuncts)
   s = s.replace(/([\u0980-\u09FF]+)/g, '<span style="font-style:normal;">$1</span>');
 
-  return isDisplay
+  const out = isDisplay
     ? `<div style="text-align:center; margin: 6px 0; font-family: serif;">${s}</div>`
     : `<span style="font-family: serif;">${s}</span>`;
+  _fallbackCache.set(cacheKey, out);
+  return out;
 }
 
 /**
  * Unified CBT content pipeline (Single Source of Truth for CBT Maker & Preview).
  */
-export function formatContent(text, engine = 'MATHML', mathMode = 'LATEX', katexApi = globalThis.katex) {
+export function formatContent(text, engine = 'MATHML', mathMode = 'LATEX', katexApi = globalThis.katex, options = {}) {
   if (!text) return '';
+  const { singlePass = false } = options || {};
 
   const mathBlocks = [];
   let maskedText = sanitizeHtmlFragment(String(text));
@@ -356,12 +433,19 @@ export function formatContent(text, engine = 'MATHML', mathMode = 'LATEX', katex
   // 1. Protect explicitly escaped dollars
   maskedText = maskedText.replace(/\\\$/g, '@@ESC_DOLLAR@@');
 
-  // 2. Mask $$...$$ and $...$ before markdown/escaping
+  // 2. Mask $$...$$ and $...$ before markdown/escaping with currency guard matching renderTok()
   maskedText = maskedText.replace(/\$\$([\s\S]*?)\$\$|\$([^$\n]+?)\$/g, (match, display, inline) => {
+    const isDisplay = display !== undefined;
+    const val = isDisplay ? display : inline;
+    const looksLikeCurrency =
+      !isDisplay &&
+      (/^\s|\s$/.test(val) ||
+        (!/[\\^_=+\-*/<>(){}|]/.test(val) && /^\d+(?:[.,]\d+)?\s+[a-zA-Z]{2,}/.test(val)));
+    if (looksLikeCurrency) return match;
     mathBlocks.push({
       raw: match,
-      content: display !== undefined ? display : inline,
-      isDisplay: display !== undefined
+      content: val,
+      isDisplay
     });
     return `@@MATH_BLOCK_${mathBlocks.length - 1}@@`;
   });
@@ -378,7 +462,7 @@ export function formatContent(text, engine = 'MATHML', mathMode = 'LATEX', katex
     .replace(/\*([^\*]+?)\*/g, '<em>$1</em>');
 
   // 5. Restore escaped dollars safely so KATEX_ONLINE auto-render doesn't treat currency as math
-  if (engine === 'KATEX_ONLINE' && mathMode === 'LATEX') {
+  if (!singlePass && engine === 'KATEX_ONLINE' && mathMode === 'LATEX') {
     maskedText = maskedText.replace(/@@ESC_DOLLAR@@/g, '<span class="escaped-dollar">&#36;</span>');
   } else {
     maskedText = maskedText.replace(/@@ESC_DOLLAR@@/g, '$');
@@ -393,10 +477,9 @@ export function formatContent(text, engine = 'MATHML', mathMode = 'LATEX', katex
       if (engine === 'MATHML') {
         if (katexApi && typeof katexApi.renderToString === 'function') {
           try {
-            processedMath = katexApi.renderToString(rawContent, {
+            processedMath = renderKatexCached(rawContent, katexApi, {
               displayMode: block.isDisplay,
-              output: 'mathml',
-              throwOnError: false
+              output: 'mathml'
             });
           } catch (_) {
             processedMath = '<span style="color:red; font-weight:bold;">[Math Error]</span>';
@@ -406,8 +489,18 @@ export function formatContent(text, engine = 'MATHML', mathMode = 'LATEX', katex
         }
       } else if (engine === 'HTML_FALLBACK') {
         processedMath = formatMathToHTMLFallback(rawContent, block.isDisplay);
+      } else if (singlePass && katexApi && typeof katexApi.renderToString === 'function') {
+        // Single-pass preview rendering for KATEX_LOCAL / KATEX_ONLINE avoids redundant full-DOM auto-render
+        try {
+          processedMath = renderKatexCached(rawContent, katexApi, {
+            displayMode: block.isDisplay,
+            readableFrac: true
+          });
+        } catch (_) {
+          processedMath = formatMathToHTMLFallback(rawContent, block.isDisplay);
+        }
       } else {
-        // KATEX_ONLINE or KATEX_LOCAL (handled by client-side auto-render)
+        // Compiler mode preserves delimiters for standalone client-side auto-render
         processedMath = block.raw;
       }
     } else {
@@ -428,6 +521,9 @@ export function stripMarkupLength(str) {
   let s = String(str);
   s = s.replace(/<math[\s\S]*?<\/math>/gi, (m) => m.replace(/<[^>]+>/g, ''));
   s = s.replace(/<[^>]+>/g, '');
+  s = s.replace(/\\\*\*/g, '**').replace(/\\\*/g, '*').replace(/\\_/g, '_');
+  s = s.replace(/(^|[^\w*])\*\*([^\s*](?:[^\n*]*?[^\s*])?)\*\*(?=[^\w*]|$)/g, '$1$2');
+  s = s.replace(/(^|[^\w_])_([^\s_](?:[^\n_]*?[^\s_])?)_(?=[^\w_]|$)/g, '$1$2');
   s = s.replace(/\[(?:EQ|CHEM|SYM|SUB|SUP):/gi, '').replace(/\]/g, '');
   s = s.replace(/\\(?:frac|sqrt|left|right|text|mathrm|mathbf|begin|end|times|cdot|div|pm)\b/g, ' ');
   s = s.replace(/[{}$]/g, '');

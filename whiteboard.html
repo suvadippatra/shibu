@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <meta name="theme-color" content="#080d1a"/>
+  <script>(function(){try{var p=localStorage.getItem('qpm-theme');var t=(p==='light'||p==='dark')?p:(window.matchMedia&&window.matchMedia('(prefers-color-scheme: light)').matches?'light':'dark');document.documentElement.setAttribute('data-theme',t);document.documentElement.dataset.theme=t;var m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute('content',t==='light'?'#f0f4fc':'#080d1a');}catch(e){}})();</script>
+  <title>Whiteboard — প্রশ্নপত্র &amp; CBT Suite</title>
+  <link rel="dns-prefetch" href="https://draw.chat"/>
+  <link rel="preconnect" href="https://draw.chat" crossorigin/>
+  <link rel="icon" href="./logo.png" type="image/png"/>
+  <link rel="stylesheet" href="./shared/css/fonts.css"/>
+  <link rel="stylesheet" href="./shared/css/tokens.css"/>
+  <style>
+    html, body {
+      height: 100%;
+      overflow: hidden;
+      background: var(--bg);
+      color: var(--t1);
+      font-family: var(--font-ui);
+    }
+    body {
+      display: flex;
+      flex-direction: column;
+      height: 100dvh;
+    }
+    #dc-stage {
+      position: relative;
+      flex: 1;
+      min-height: 0;
+      width: 100%;
+      background: var(--bg);
+      display: flex;
+      flex-direction: column;
+    }
+    #dc-frame {
+      flex: 1;
+      width: 100%;
+      height: 100%;
+      border: 0;
+      display: block;
+      background: #ffffff;
+    }
+    .dc-loader {
+      position: absolute;
+      inset: 0;
+      z-index: 30;
+      background: var(--bg);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      transition: opacity 0.28s ease;
+    }
+    .dc-loader.hidden {
+      opacity: 0;
+      pointer-events: none;
+    }
+    .dc-loader-card {
+      max-width: 440px;
+      width: 100%;
+      background: var(--bg1);
+      border: 1px solid var(--border2);
+      border-radius: var(--r);
+      padding: 24px 20px;
+      text-align: center;
+      box-shadow: var(--shadow);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+    }
+    .dc-spinner {
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      border: 3px solid var(--border2);
+      border-top-color: var(--accent);
+      animation: dcSpin 0.85s linear infinite;
+    }
+    @keyframes dcSpin { to { transform: rotate(360deg); } }
+    .dc-loader-title {
+      font-size: 15px;
+      font-weight: 700;
+      color: var(--t1);
+    }
+    .dc-attribution {
+      font-size: 12px;
+      line-height: 1.55;
+      color: var(--t2);
+      background: var(--bg2);
+      border: 1px solid var(--border);
+      border-radius: var(--r2);
+      padding: 10px 12px;
+    }
+    .dc-attribution strong {
+      color: var(--t1);
+    }
+    .dc-offline {
+      position: absolute;
+      inset: 0;
+      z-index: 40;
+      background: var(--bg);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+    .dc-offline.show { display: flex; }
+    .dc-fs-exit {
+      position: absolute;
+      top: 10px;
+      right: 12px;
+      z-index: 35;
+      display: none;
+      box-shadow: var(--shadow2);
+    }
+    #dc-stage:fullscreen .dc-fs-exit,
+    #dc-stage:-webkit-full-screen .dc-fs-exit {
+      display: inline-flex;
+    }
+    @media (max-width: 520px) {
+      .dc-brand-lbl { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <header id="topbar">
+    <a class="btn btn-ghost btn-sm" href="./index.html" title="Back to Home Hub">← Home</a>
+    <div class="logo-text" style="margin-left:4px;">🎨 Whiteboard <em class="dc-brand-lbl">· Draw.Chat</em></div>
+    <div class="topbar-right">
+      <button type="button" class="btn btn-ghost btn-sm" id="dc-reload" title="Reload whiteboard">↻ Reload</button>
+      <button type="button" class="btn btn-primary btn-sm" id="dc-fs" title="Toggle fullscreen whiteboard">⛶ Fullscreen</button>
+      <button type="button" class="icon-btn" id="theme-btn" title="Toggle theme" aria-label="Toggle dark/light mode">
+        <svg id="theme-icon-dark" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z"/></svg>
+        <svg id="theme-icon-light" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" style="display:none"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <main id="dc-stage">
+    <button type="button" class="btn btn-primary btn-sm dc-fs-exit" id="dc-fs-exit">✕ Exit Fullscreen</button>
+
+    <div id="dc-loader" class="dc-loader" role="status" aria-live="polite">
+      <div class="dc-loader-card">
+        <div class="dc-spinner" aria-hidden="true"></div>
+        <div class="dc-loader-title">Opening Draw.Chat Whiteboard…</div>
+        <div class="dc-attribution">
+          Powered by <strong>Draw.Chat</strong> (draw.chat).<br/>
+          All copyright and intellectual property rights belong exclusively to the <strong>Draw.Chat team</strong>.
+        </div>
+        <button type="button" class="btn btn-ghost btn-xs" id="dc-dismiss-loader">Enter Workspace →</button>
+      </div>
+    </div>
+
+    <div id="dc-offline" class="dc-offline">
+      <div class="dc-loader-card">
+        <div style="font-size:28px;">📡</div>
+        <div class="dc-loader-title">Internet Connection Required</div>
+        <div class="dc-attribution">
+          Draw.Chat is an online collaborative whiteboard service. Reconnect to the internet and press retry to load the workspace.
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center;">
+          <button type="button" class="btn btn-primary btn-sm" id="dc-retry">↻ Retry</button>
+          <a class="btn btn-ghost btn-sm" href="./index.html">← Back Home</a>
+        </div>
+      </div>
+    </div>
+
+    <iframe
+      id="dc-frame"
+      src="https://draw.chat/"
+      title="Draw.Chat Interactive Whiteboard"
+      allow="camera; microphone; clipboard-read; clipboard-write; fullscreen; display-capture"
+      allowfullscreen
+      referrerpolicy="no-referrer-when-downgrade"
+    ></iframe>
+  </main>
+
+  <div id="toasts"></div>
+
+  <script type="module">
+    import { $, initTheme, toast } from './shared/js/dom.js';
+    import { initSiteRuntime } from './shared/js/site-prefs.js';
+
+    initTheme({ btnId: 'theme-btn', darkIconId: 'theme-icon-dark', lightIconId: 'theme-icon-light', storageKey: 'qpm-theme' });
+    initSiteRuntime();
+
+    const DRAW_CHAT_URL = 'https://draw.chat/';
+    const stage = $('dc-stage');
+    const frame = $('dc-frame');
+    const loader = $('dc-loader');
+    const offlineEl = $('dc-offline');
+    let fallbackTimer = null;
+
+    function showLoader() {
+      if (!loader) return;
+      loader.classList.remove('hidden');
+      loader.style.display = 'flex';
+      clearTimeout(fallbackTimer);
+      fallbackTimer = setTimeout(hideLoader, 5000);
+    }
+
+    function hideLoader() {
+      clearTimeout(fallbackTimer);
+      if (!loader) return;
+      loader.classList.add('hidden');
+      setTimeout(() => {
+        if (loader.classList.contains('hidden')) loader.style.display = 'none';
+      }, 300);
+    }
+
+    function syncNetworkState() {
+      const online = navigator.onLine !== false;
+      if (!offlineEl) return;
+      offlineEl.classList.toggle('show', !online);
+      if (!online) hideLoader();
+    }
+
+    frame?.addEventListener('load', () => {
+      hideLoader();
+    });
+
+    $('dc-dismiss-loader')?.addEventListener('click', hideLoader);
+
+    $('dc-reload')?.addEventListener('click', () => {
+      syncNetworkState();
+      if (navigator.onLine === false) return;
+      showLoader();
+      if (frame) frame.src = DRAW_CHAT_URL;
+    });
+
+    $('dc-retry')?.addEventListener('click', () => {
+      syncNetworkState();
+      if (navigator.onLine === false) {
+        toast('Still offline. Please check your internet connection.', 'warn');
+        return;
+      }
+      showLoader();
+      if (frame) frame.src = DRAW_CHAT_URL;
+    });
+
+    const toggleFullscreen = async () => {
+      if (!stage) return;
+      try {
+        if (document.fullscreenElement) {
+          await document.exitFullscreen();
+        } else if (stage.requestFullscreen) {
+          await stage.requestFullscreen();
+        } else {
+          toast('Fullscreen not supported by this browser.', 'warn');
+        }
+      } catch (_) {
+        toast('Could not switch fullscreen mode.', 'warn');
+      }
+    };
+
+    $('dc-fs')?.addEventListener('click', toggleFullscreen);
+    $('dc-fs-exit')?.addEventListener('click', toggleFullscreen);
+
+    document.addEventListener('fullscreenchange', () => {
+      const btn = $('dc-fs');
+      if (btn) btn.textContent = document.fullscreenElement ? '✕ Exit Fullscreen' : '⛶ Fullscreen';
+    });
+
+    window.addEventListener('online', () => {
+      syncNetworkState();
+      showLoader();
+      if (frame) frame.src = DRAW_CHAT_URL;
+    });
+    window.addEventListener('offline', syncNetworkState);
+
+    showLoader();
+    syncNetworkState();
+  </script>
+</body>
+</html>

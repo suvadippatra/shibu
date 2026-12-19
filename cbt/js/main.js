@@ -1,8 +1,8 @@
 /* CBT Maker Bootstrap Entry Point */
-import { $, $$, copyText, attachMathQuickBar } from '../../shared/js/dom.js';
+import { $, $$, copyText, attachMathQuickBar, initTheme, getSystemTheme } from '../../shared/js/dom.js';
 import { initSiteRuntime, triggerPasteStageAnimation } from '../../shared/js/site-prefs.js';
-import { openMathBuilderModal } from '../../shared/js/math-builder.js';
-import { appState, uiState, defaultRules, showToast, startMemoryTracker } from './cbt-state.js';
+import { isLibraryEnabled, saveLibraryItem, getLibraryItem } from '../../shared/js/library-store.js';
+import { appState, uiState, defaultRules, showToast, startMemoryTracker, buildCbtSnapshot, applyCbtSnapshot } from './cbt-state.js';
 import { parseCBTData, generateCBTString, buildAIPrompt, SAMPLE_CBT_TEXT } from './cbt-parser.js';
 import { renderPreviewTabs, renderAllPreviews, debouncedRenderAllPreviews } from './cbt-preview.js';
 import {
@@ -18,6 +18,90 @@ import {
 import { generateCBTHTML } from './cbt-compiler.js';
 
 let prevSyncUrl = null;
+let _cbtLibTimer = null;
+
+function countCbtQuestions() {
+  return (appState.sections || []).reduce((sum, s) => sum + ((appState.questionsBySection[s.name] || []).length), 0);
+}
+
+async function saveCbtToLibrary() {
+  if (!isLibraryEnabled()) return null;
+  const qCount = countCbtQuestions();
+  if (qCount === 0) return null;
+  try {
+    const title = (appState.examTitle || '').trim() || 'Untitled CBT Exam';
+    const subtitleParts = [appState.agencyName, appState.duration ? `${appState.duration} min` : ''].filter(Boolean);
+    const rec = await saveLibraryItem({
+      id: appState._libraryId || undefined,
+      kind: 'cbt',
+      title,
+      subtitle: subtitleParts.join(' · '),
+      secCount: appState.sections.length,
+      qCount,
+      payload: {
+        snapshot: buildCbtSnapshot(),
+        cbt: generateCBTString(appState)
+      }
+    });
+    if (rec && rec.id) appState._libraryId = rec.id;
+    return rec;
+  } catch (err) {
+    console.warn('CBT library save failed:', err);
+    return null;
+  }
+}
+
+function scheduleCbtLibrarySave() {
+  if (!isLibraryEnabled()) return;
+  clearTimeout(_cbtLibTimer);
+  _cbtLibTimer = setTimeout(() => {
+    if (typeof requestIdleCallback === 'function') {
+      requestIdleCallback(() => { saveCbtToLibrary(); }, { timeout: 1500 });
+    } else {
+      saveCbtToLibrary();
+    }
+  }, 1000);
+}
+
+function syncFormFromAppState() {
+  $('agencyName').value = appState.agencyName;
+  $('examTitle').value = appState.examTitle;
+  $('examSubtitle').value = appState.examSubtitle;
+  $('duration').value = appState.duration;
+  $('timerMode').value = appState.timerMode;
+  $('rules').value = appState.rules.join('\n');
+  $('audioBg').value = appState.audio.bg;
+  $('audioStart').value = appState.audio.start;
+  $('audioSubmit').value = appState.audio.submit;
+
+  const fontSel = $('fontSelect');
+  if (Array.from(fontSel.options).some((o) => o.value === appState.fontName)) {
+    fontSel.value = appState.fontName;
+  } else if (String(appState.fontName || '').toLowerCase().includes('tiro')) {
+    fontSel.value = "'Tiro Bangla', 'Kalpurush', serif";
+  }
+  document.documentElement.style.setProperty('--preview-font', appState.fontName);
+
+  const engRadio = document.querySelector(`input[name="mathEngine"][value="${appState.renderEngine}"]`);
+  if (engRadio) engRadio.checked = true;
+
+  switchPrompt(appState.mathMode);
+  renderConstantsTable();
+  renderMarksTable();
+  renderAllQuestions();
+  if (appState.sections.length > 0) uiState.activePreviewSection = appState.sections[0].name;
+  uiState.activeQuestionIndex = 0;
+  renderPreviewTabs();
+
+  setTimeout(() => {
+    $$('.auto-expand, .qblock-textarea').forEach((el) => autoResize(el, true));
+    if (uiState.previewIsVisible) {
+      renderAllPreviews();
+      triggerPasteStageAnimation($('previewArea'));
+    }
+    updateFastScrollElevator();
+  }, 120);
+}
 
 function updateFastScrollElevator() {
   const leftContentScroll = $('leftContentScroll');
@@ -65,42 +149,7 @@ function applyParsedCBT(rawText) {
   appState.timerMode = parsed.timerMode || 'STOPWATCH';
   appState.fontName = parsed.fontName || appState.fontName;
   appState.mathMode = parsed.mathMode || 'LATEX';
-
-  $('agencyName').value = appState.agencyName;
-  $('examTitle').value = appState.examTitle;
-  $('examSubtitle').value = appState.examSubtitle;
-  $('duration').value = appState.duration;
-  $('timerMode').value = appState.timerMode;
-  $('rules').value = appState.rules.join('\n');
-  $('audioBg').value = appState.audio.bg;
-  $('audioStart').value = appState.audio.start;
-  $('audioSubmit').value = appState.audio.submit;
-
-  const fontSel = $('fontSelect');
-  if (Array.from(fontSel.options).some((o) => o.value === appState.fontName)) {
-    fontSel.value = appState.fontName;
-  } else if (appState.fontName.toLowerCase().includes('tiro')) {
-    fontSel.value = "'Tiro Bangla', 'Kalpurush', serif";
-  }
-  document.documentElement.style.setProperty('--preview-font', appState.fontName);
-
-  switchPrompt(appState.mathMode);
-  renderConstantsTable();
-  renderMarksTable();
-  renderAllQuestions();
-  if (appState.sections.length > 0) uiState.activePreviewSection = appState.sections[0].name;
-  uiState.activeQuestionIndex = 0;
-  renderPreviewTabs();
-
-  setTimeout(() => {
-    $$('.auto-expand, .qblock-textarea').forEach(autoResize);
-    if (uiState.previewIsVisible) {
-      renderAllPreviews();
-      triggerPasteStageAnimation($('previewArea'));
-    }
-    updateFastScrollElevator();
-  }, 150);
-
+  syncFormFromAppState();
   if (String(rawText || '').includes('<§>')) {
     showToast('Some words were marked unreadable (<§>) — review flagged questions before compiling.', 'warn');
   }
@@ -140,6 +189,7 @@ function syncCBT() {
   link.href = prevSyncUrl;
   link.download = `${appState.examTitle ? appState.examTitle.replace(/\s+/g, '_') : 'Exam'}.cbt`;
   $('downloadAreaCBT').classList.remove('hidden');
+  saveCbtToLibrary();
   showToast('CBT Synced and ready for backup!', 'success');
 }
 
@@ -282,31 +332,26 @@ function init() {
   initMediaListeners();
   initResizerAndElevator();
 
-  configureEditorCallbacks({ updateElevator: updateFastScrollElevator, scrollToLeft: scrollToElementInLeftPanel });
+  configureEditorCallbacks({
+    updateElevator: updateFastScrollElevator,
+    scrollToLeft: scrollToElementInLeftPanel,
+    onChange: scheduleCbtLibrarySave
+  });
   configureMediaCallbacks({ refreshQuestion: refreshQuestionBlock, updateMissingAlerts: updateMissingImageAlert, showConfirmModal: showConfirm });
 
-  // Sync theme & icon
+  const libMenuLink = $('menu-saved-lib');
+  if (libMenuLink && isLibraryEnabled()) libMenuLink.style.display = 'flex';
+
   const syncThemeIcon = (theme) => {
     const btn = $('btnTheme');
     if (btn) btn.textContent = theme === 'dark' ? '☀️' : '🌙';
   };
-  try {
-    const savedTheme = localStorage.getItem('qpm-theme');
-    if (savedTheme === 'dark' || savedTheme === 'light') {
-      document.documentElement.setAttribute('data-theme', savedTheme);
-      syncThemeIcon(savedTheme);
-    } else {
-      syncThemeIcon(document.documentElement.getAttribute('data-theme') || 'light');
-    }
-  } catch (_) {}
-
-  // Topbar actions
-  $('btnTheme')?.addEventListener('click', () => {
-    const next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
-    document.documentElement.setAttribute('data-theme', next);
-    syncThemeIcon(next);
-    try { localStorage.setItem('qpm-theme', next); } catch (_) {}
+  initTheme({
+    btnId: 'btnTheme',
+    storageKey: 'qpm-theme',
+    onChange: syncThemeIcon
   });
+  syncThemeIcon(document.documentElement.getAttribute('data-theme') || getSystemTheme());
   $('previewToggleBtn')?.addEventListener('click', togglePreviewLayout);
   $('btnPromptModal')?.addEventListener('click', () => openModal('promptModal'));
   $('btnImportModal')?.addEventListener('click', () => openModal('pasteModal'));
@@ -325,13 +370,14 @@ function init() {
   });
   $('menuEngine')?.addEventListener('click', () => { closeDropdown(); openModal('engineModal'); });
   $('menuRevealAll')?.addEventListener('click', () => { closeDropdown(); revealAllImages(); });
-  $('menuCompile')?.addEventListener('click', () => { closeDropdown(); generateCBTHTML(); });
+  $('menuCompile')?.addEventListener('click', () => { closeDropdown(); saveCbtToLibrary(); generateCBTHTML(); });
   $('menuHelp')?.addEventListener('click', () => { closeDropdown(); openModal('helpModal'); });
   $('menuClear')?.addEventListener('click', () => {
     closeDropdown();
     showConfirm('🚨 Are you sure you want to delete ALL sections and questions? This will free up RAM.', () => {
       appState.sections = [];
       appState.questionsBySection = {};
+      appState._libraryId = null;
       renderAllQuestions();
       renderPreviewTabs();
       showToast('Workspace Cleared. Memory Freed.', 'success');
@@ -386,15 +432,16 @@ function init() {
   });
 
   // Exam details bindings
-  $('agencyName')?.addEventListener('input', (e) => { appState.agencyName = e.target.value; debouncedRenderAllPreviews(); });
+  $('agencyName')?.addEventListener('input', (e) => { appState.agencyName = e.target.value; scheduleCbtLibrarySave(); debouncedRenderAllPreviews(); });
   $('examTitle')?.addEventListener('input', (e) => {
     appState.examTitle = e.target.value;
     $('aiPrompt').value = buildAIPrompt(appState);
+    scheduleCbtLibrarySave();
     debouncedRenderAllPreviews();
   });
-  $('examSubtitle')?.addEventListener('input', (e) => { appState.examSubtitle = e.target.value; debouncedRenderAllPreviews(); });
-  $('duration')?.addEventListener('input', (e) => { appState.duration = parseInt(e.target.value, 10) || ''; });
-  $('timerMode')?.addEventListener('change', (e) => { appState.timerMode = e.target.value; });
+  $('examSubtitle')?.addEventListener('input', (e) => { appState.examSubtitle = e.target.value; scheduleCbtLibrarySave(); debouncedRenderAllPreviews(); });
+  $('duration')?.addEventListener('input', (e) => { appState.duration = parseInt(e.target.value, 10) || ''; scheduleCbtLibrarySave(); });
+  $('timerMode')?.addEventListener('change', (e) => { appState.timerMode = e.target.value; scheduleCbtLibrarySave(); });
   $('fontSelect')?.addEventListener('change', (e) => {
     appState.fontName = e.target.value;
     document.documentElement.style.setProperty('--preview-font', e.target.value);
@@ -423,7 +470,7 @@ function init() {
   $('searchSec')?.addEventListener('change', updateSearchHint);
   $('btnJumpQ')?.addEventListener('click', jumpToQuestion);
   $('btnAddSection')?.addEventListener('click', addNewSection);
-  $('compileBtn')?.addEventListener('click', generateCBTHTML);
+  $('compileBtn')?.addEventListener('click', () => { saveCbtToLibrary(); generateCBTHTML(); });
 
   $('tab-btn-latex')?.addEventListener('click', () => switchPrompt('LATEX'));
   $('tab-btn-html')?.addEventListener('click', () => switchPrompt('HTML'));
@@ -478,16 +525,61 @@ function init() {
       { label: '*I*', snippet: '**', cursorBack: 1, title: 'Italic' }
     ],
     '.qblock-textarea, .opt-ta',
-    (activeEl, insertCb) => {
+    async (activeEl, insertCb) => {
       const sel = activeEl ? activeEl.value.slice(activeEl.selectionStart || 0, activeEl.selectionEnd || 0) : '';
+      const { openMathBuilderModal } = await import('../../shared/js/math-builder.js');
       openMathBuilderModal({ mode: 'cbt', initialText: sel, onInsert: insertCb });
     }
   );
 
-  // Boot state: sessionStorage handoff, ?sample=cbt, or fresh section
+  // Boot state: library edit handoff, sessionStorage handoff, ?sample=cbt, or fresh section
   renderConstantsTable();
   $('rules').value = appState.rules.join('\n');
   let loadedExternal = false;
+  let pendingLibId = null;
+  try {
+    pendingLibId = sessionStorage.getItem('shibu_pending_cbt_lib');
+    if (pendingLibId) sessionStorage.removeItem('shibu_pending_cbt_lib');
+  } catch (_) {}
+
+  const finalizeBoot = (didLoad) => {
+    const params = new URLSearchParams(window.location.search);
+    if (!didLoad && params.get('sample') === 'cbt') {
+      applyParsedCBT(SAMPLE_CBT_TEXT);
+      showToast('Sample Bengali Math & STEM CBT loaded!', 'success');
+      didLoad = true;
+    }
+    if (!didLoad && appState.sections.length === 0) {
+      addNewSection();
+    }
+    $('aiPrompt').value = buildAIPrompt(appState);
+    renderPreviewTabs();
+    setTimeout(() => {
+      $$('.auto-expand').forEach((el) => autoResize(el, true));
+      updateFastScrollElevator();
+    }, 150);
+  };
+
+  if (pendingLibId) {
+    getLibraryItem(pendingLibId)
+      .then((rec) => {
+        if (rec && rec.payload && rec.payload.snapshot && applyCbtSnapshot(rec.payload.snapshot, rec.id)) {
+          syncFormFromAppState();
+          showToast('Opened saved CBT exam for editing.', 'success');
+          finalizeBoot(true);
+        } else if (rec && rec.payload && typeof rec.payload.cbt === 'string') {
+          applyParsedCBT(rec.payload.cbt);
+          appState._libraryId = rec.id;
+          showToast('Opened saved CBT exam for editing.', 'success');
+          finalizeBoot(true);
+        } else {
+          finalizeBoot(false);
+        }
+      })
+      .catch(() => finalizeBoot(false));
+    return;
+  }
+
   try {
     const pendingCbt = sessionStorage.getItem('shibu_pending_cbt');
     if (pendingCbt) {
@@ -500,22 +592,7 @@ function init() {
     showToast('Load error: ' + err.message, 'error');
   }
 
-  const params = new URLSearchParams(window.location.search);
-  if (!loadedExternal && params.get('sample') === 'cbt') {
-    applyParsedCBT(SAMPLE_CBT_TEXT);
-    showToast('Sample Bengali Math & STEM CBT loaded!', 'success');
-    loadedExternal = true;
-  }
-
-  if (!loadedExternal && appState.sections.length === 0) {
-    addNewSection();
-  }
-  $('aiPrompt').value = buildAIPrompt(appState);
-  renderPreviewTabs();
-  setTimeout(() => {
-    $$('.auto-expand').forEach(autoResize);
-    updateFastScrollElevator();
-  }, 150);
+  finalizeBoot(loadedExternal);
 }
 
 document.readyState === 'loading' ? document.addEventListener('DOMContentLoaded', init) : init();

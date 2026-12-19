@@ -28,8 +28,62 @@ export const appState = {
   constants: JSON.parse(JSON.stringify(defaultConstants)),
   audio: { bg: '', start: '', submit: '' },
   sections: [],
-  questionsBySection: {}
+  questionsBySection: {},
+  _libraryId: null
 };
+
+export function buildCbtSnapshot() {
+  return {
+    agencyName: appState.agencyName,
+    examTitle: appState.examTitle,
+    examSubtitle: appState.examSubtitle,
+    duration: appState.duration,
+    timerMode: appState.timerMode,
+    fontName: appState.fontName,
+    mathMode: appState.mathMode,
+    renderEngine: appState.renderEngine,
+    rules: [...(appState.rules || [])],
+    constants: (appState.constants || []).map((c) => ({ ...c })),
+    audio: { ...(appState.audio || { bg: '', start: '', submit: '' }) },
+    sections: (appState.sections || []).map((s) => ({ ...s })),
+    questionsBySection: Object.fromEntries(
+      Object.entries(appState.questionsBySection || {}).map(([k, qs]) => [
+        k,
+        (qs || []).map((q) => ({
+          ...q,
+          options: Array.isArray(q.options) ? [...q.options] : []
+        }))
+      ])
+    )
+  };
+}
+
+export function applyCbtSnapshot(snap, libId = null) {
+  if (!snap || typeof snap !== 'object') return false;
+  appState.agencyName = snap.agencyName || '';
+  appState.examTitle = snap.examTitle || '';
+  appState.examSubtitle = snap.examSubtitle || '';
+  appState.duration = snap.duration ?? '';
+  appState.timerMode = snap.timerMode || 'STOPWATCH';
+  appState.fontName = snap.fontName || appState.fontName;
+  appState.mathMode = snap.mathMode || 'LATEX';
+  appState.renderEngine = snap.renderEngine || 'MATHML';
+  appState.rules = Array.isArray(snap.rules) && snap.rules.length ? [...snap.rules] : [...defaultRules];
+  appState.constants = Array.isArray(snap.constants) ? snap.constants.map((c) => ({ ...c })) : JSON.parse(JSON.stringify(defaultConstants));
+  appState.audio = snap.audio ? { ...snap.audio } : { bg: '', start: '', submit: '' };
+  appState.sections = Array.isArray(snap.sections) ? snap.sections.map((s) => ({ ...s })) : [];
+  appState.questionsBySection = {};
+  if (snap.questionsBySection && typeof snap.questionsBySection === 'object') {
+    Object.entries(snap.questionsBySection).forEach(([k, qs]) => {
+      appState.questionsBySection[k] = (qs || []).map((q) => ({
+        ...q,
+        options: Array.isArray(q.options) ? [...q.options] : ['', '', '', '']
+      }));
+    });
+  }
+  appState._libraryId = libId || null;
+  return true;
+}
 
 export const uiState = {
   activePreviewSection: '',

@@ -65,14 +65,11 @@
   }
 }
 
-/* Page Open / Close */
-html:not([data-anim="off"]) body.anim-page-enter {
-  animation: manimPageEnter 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
+/* Page Open / Close — instant switch with no blank fade */
+html:not([data-anim="off"]) body.anim-page-enter,
 html:not([data-anim="off"]) body.anim-page-exit {
-  animation: manimPageExit 140ms cubic-bezier(0.4, 0, 1, 1) forwards;
-  pointer-events: none;
+  animation: none;
+  opacity: 1;
 }
 
 /* Live typing character / token reveal */

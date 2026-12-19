@@ -40,9 +40,9 @@ html {
   --shadow:   0 4px 24px rgba(0,0,0,.55);
   --shadow2:  0 2px 8px rgba(0,0,0,.4);
   --shadow3:  0 1px 3px rgba(0,0,0,.3);
-  --r:        9px;
-  --r2:       6px;
-  --r3:       4px;
+  --r:        14px;
+  --r2:       10px;
+  --r3:       8px;
 
   --font-ui:  'Plus Jakarta Sans', 'Tiro Bangla', 'Inter', system-ui, -apple-system, sans-serif;
   --font-bn:  'Tiro Bangla', 'Times New Roman', 'Liberation Serif', 'Plus Jakarta Sans', serif;
@@ -74,16 +74,15 @@ html {
 
 /* Shared Topbar */
 #topbar {
-  height: 50px;
+  height: 46px;
   background: var(--bg1);
   border-bottom: 1px solid var(--border);
   display: flex;
   align-items: center;
-  padding: 0 14px;
-  gap: 10px;
+  padding: 0 12px;
+  gap: 8px;
   flex-shrink: 0;
   z-index: 200;
-  transition: background .25s, border-color .25s;
 }
 .logo { display: flex; align-items: center; gap: 9px; flex-shrink: 0; text-decoration: none; user-select: none; }
 .logo-icon {
@@ -105,10 +104,10 @@ html {
 .icon-btn {
   background: transparent;
   border: 1px solid transparent;
-  border-radius: var(--r3);
+  border-radius: var(--r2);
   color: var(--t3);
   cursor: pointer;
-  padding: 6px;
+  padding: 5px;
   display: inline-flex; align-items: center; justify-content: center;
   transition: .15s;
   outline: none;
@@ -121,8 +120,8 @@ html {
 /* Shared Buttons */
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 6px;
-  padding: 7px 13px; border-radius: var(--r2); border: 1px solid transparent;
-  font-family: var(--font-ui); font-size: 12px; font-weight: 500;
+  padding: 6px 12px; border-radius: var(--r2); border: 1px solid transparent;
+  font-family: var(--font-ui); font-size: 12px; font-weight: 600;
   cursor: pointer; outline: none; transition: .15s; white-space: nowrap; user-select: none;
   text-decoration: none;
 }
@@ -133,12 +132,35 @@ html {
 .btn-ghost:hover { background: var(--bg3); color: var(--t1); }
 .btn-accent { background: transparent; color: var(--accent3); border-color: var(--border2); }
 .btn-accent:hover { background: rgba(91,80,240,.1); border-color: var(--accent2); }
-.btn-danger { background: transparent; color: var(--red); border-color: transparent; padding: 5px 7px; }
+.btn-danger { background: transparent; color: var(--red); border-color: transparent; padding: 5px 8px; }
 .btn-danger:hover { background: rgba(239,68,68,.1); border-color: var(--red); }
 .btn-success { background: rgba(16,185,129,.12); color: var(--green2); border-color: rgba(16,185,129,.3); }
 .btn-success:hover { background: rgba(16,185,129,.2); border-color: var(--green); }
-.btn-sm { padding: 4px 8px; font-size: 11px; }
-.btn-xs { padding: 3px 7px; font-size: 10px; }
+.btn-sm { padding: 4px 9px; font-size: 11px; border-radius: 9px; }
+.btn-xs { padding: 3px 8px; font-size: 10.5px; border-radius: 8px; }
+
+/* Inline two-step confirmation bar (avoids native confirm() popups) */
+.inline-confirm {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding: 4px 8px;
+  border-radius: var(--r2);
+  background: rgba(239, 68, 68, 0.1);
+  border: 1px solid rgba(239, 68, 68, 0.35);
+}
+.inline-confirm-msg {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--red2);
+}
+.btn-danger-solid {
+  background: var(--red);
+  color: #fff;
+  border-color: var(--red);
+}
+.btn-danger-solid:hover { opacity: 0.92; }
 
 /* Shared Slide-out Drawer & Overlay */
 #ov { position: fixed; inset: 0; background: rgba(0,0,0,.55); z-index: 900; opacity: 0; pointer-events: none; transition: .3s; }
@@ -469,3 +491,83 @@ html {
   border-bottom-width: max(1px, 0.055em) !important;
   border-bottom-style: solid !important;
 }
+
+/* Watermark Password Unlock Modal (#wm-pwd-modal) */
+#wm-pwd-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  background: rgba(0, 0, 0, 0.6);
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: 14px;
+  backdrop-filter: blur(3px);
+}
+#wm-pwd-modal.show { display: flex; }
+.wm-modal-panel {
+  width: min(390px, 94vw);
+  background: var(--bg1);
+  border: 1px solid var(--border2);
+  border-radius: var(--r);
+  box-shadow: var(--shadow);
+  overflow: hidden;
+  color: var(--t1);
+  font-family: var(--font-ui);
+}
+.wm-modal-hdr {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg2);
+}
+.wm-modal-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--t1);
+}
+.wm-modal-body {
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.wm-pwd-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.wm-pwd-input {
+  flex: 1;
+  min-width: 0;
+  background: var(--bg2);
+  border: 1px solid var(--border2);
+  border-radius: var(--r2);
+  color: var(--t1);
+  padding: 8px 11px;
+  font-size: 13px;
+  font-family: var(--font-ui);
+  outline: none;
+  transition: border-color .15s;
+}
+.wm-pwd-input:focus { border-color: var(--accent); }
+.wm-modal-err {
+  font-size: 11.5px;
+  color: var(--red2);
+  background: rgba(239, 68, 68, 0.1);
+  border: 1px solid rgba(239, 68, 68, 0.3);
+  border-radius: var(--r3);
+  padding: 6px 9px;
+  line-height: 1.4;
+}
+.wm-modal-ftr {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 10px 14px;
+  border-top: 1px solid var(--border);
+  background: var(--bg2);
+}
+

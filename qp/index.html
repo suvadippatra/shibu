@@ -3,12 +3,13 @@
 <head>
 <meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+<meta name="theme-color" content="#080d1a"/>
+<script>(function(){try{var p=localStorage.getItem('qpm-theme');var t=(p==='light'||p==='dark')?p:(window.matchMedia&&window.matchMedia('(prefers-color-scheme: light)').matches?'light':'dark');document.documentElement.setAttribute('data-theme',t);document.documentElement.dataset.theme=t;var m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute('content',t==='light'?'#f0f4fc':'#080d1a');}catch(e){}})();</script>
 <title>প্রশ্নপত্র Maker</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%234f46e5'/><text x='5' y='24' font-size='22'>প</text></svg>"/>
 <link rel="stylesheet" href="../shared/css/fonts.css"/>
 <link rel="stylesheet" href="../shared/css/tokens.css"/>
 <link rel="stylesheet" href="../shared/css/animations.css"/>
-<link rel="stylesheet" href="../libs/katex.min.css"/>
 <link rel="stylesheet" href="./qp.css"/>
 </head>
 <body>
@@ -34,11 +35,10 @@
   </div>
 </div>
 
-<!-- MOBILE/TABLET SEGMENTED SWITCHER -->
-<div id="qp-mobile-tabs">
-  <button type="button" class="qp-mtab on" data-tab="editor">✏️ Edit</button>
-  <button type="button" class="qp-mtab" data-tab="preview">👁️ Preview</button>
-  <button type="button" class="qp-mtab" data-tab="settings">⚙️ Settings &amp; Export</button>
+<!-- MOBILE/TABLET SEGMENTED SWITCHER (2 tabs: Preview & Settings includes live preview + settings + export) -->
+<div id="qp-mobile-tabs" role="tablist" aria-label="Workspace tabs">
+  <button type="button" role="tab" aria-selected="true" class="qp-mtab on" data-tab="editor">✏️ Edit</button>
+  <button type="button" role="tab" aria-selected="false" class="qp-mtab" data-tab="settings">👁️ Preview &amp; Settings</button>
 </div>
 
 <div id="main">
@@ -49,22 +49,24 @@
           <svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="18" x2="21" y2="18"/></svg> Menu
         </button>
         <div class="dropdown-content">
+          <a href="../index.html#saved-library" id="menu-saved-lib" style="display:none;">🗂 Saved Papers &amp; Exams</a>
           <a href="../cbt/cbt_index.html">💻 CBT Maker</a>
+          <a href="../whiteboard.html">🎨 Whiteboard (Draw.Chat)</a>
           <a href="../add-watermark.html">💧 Add Watermark</a>
           <a href="../pdf-merge.html">🔗 PDF Merge</a>
           <a href="../pdf-colour-invert.html">🌗 PDF Dark Reader</a>
-          <a href="../pdf-watermark-detect.html">🩹 PDF Redact / Mask</a>
+          <a href="../pdf-watermark-clean.html">🧹 PDF Watermark Cleaner</a>
         </div>
       </div>
       <button class="btn btn-ghost btn-sm" id="btn-paste-tab">📋 Paste QPF</button>
       <label class="btn btn-ghost btn-sm" style="cursor:pointer" title="Upload .qpf file">
-        📂 <span class="hide-txt">Upload .qpf</span>
+        📂 <span>Upload</span>
         <input type="file" id="qpf-file" accept=".qpf,.txt" hidden/>
       </label>
-      <button class="btn btn-ghost btn-sm no-print" id="ocr-prompt-quick" title="Copy AI prompt" style="display:flex; align-items:center; gap:5px;">
-        🤖 <span class="hide-txt">OCR Prompt</span>
+      <button class="btn btn-ghost btn-sm no-print" id="ocr-prompt-quick" title="Copy AI OCR prompt">
+        🤖 <span>OCR</span>
       </button>
-      <div style="display:flex; gap:3px; margin-left:auto;">
+      <div class="strip-undo-wrap">
         <button class="btn btn-ghost btn-xs no-print" id="qp-undo" title="Undo last structural/text change (Ctrl+Z)" disabled>↶</button>
         <button class="btn btn-ghost btn-xs no-print" id="qp-redo" title="Redo (Ctrl+Y)" disabled>↷</button>
       </div>
@@ -130,11 +132,12 @@
           </div>
           <div class="fgrp">
             <label class="flabel">Paper Language Mode</label>
-            <div class="pill-group" id="s-plang" style="width:100%">
-              <div class="pill on" data-v="full-bn" style="flex:1; text-align:center">পূর্ণ বাংলা</div>
-              <div class="pill" data-v="mixed" style="flex:1; text-align:center">Mixed</div>
-              <div class="pill" data-v="full-en" style="flex:1; text-align:center">Full English</div>
+            <div class="pill-group" id="s-plang" role="group" aria-label="Paper language mode" style="width:100%">
+              <button type="button" class="pill on" data-v="full-bn" aria-pressed="true" style="flex:1; text-align:center">পূর্ণ বাংলা</button>
+              <button type="button" class="pill" data-v="mixed" aria-pressed="false" style="flex:1; text-align:center" title="Bengali labels with English digits (1, 2, 3)">Mixed</button>
+              <button type="button" class="pill" data-v="full-en" aria-pressed="false" style="flex:1; text-align:center">Full English</button>
             </div>
+            <span class="lang-hint">Mixed: Bengali labels (বিভাগ, পূর্ণমান) with English digits (1, 2, 3). Full English converts default headings &amp; MCQ options.</span>
           </div>
         </div>
       </div>
@@ -177,77 +180,84 @@
           <div class="sg2">
             <div class="sg2-label"><span>Font Size</span> <span class="slider-val" id="s-fs-v">11 pt</span></div>
             <div class="slider-wrap">
-              <button class="slider-btn" data-slider="s-fs" data-dir="-1">−</button>
+              <button type="button" class="slider-btn" data-slider="s-fs" data-dir="-1">−</button>
               <input type="range" id="s-fs" min="7" max="15" value="11" step="0.5"/>
-              <button class="slider-btn" data-slider="s-fs" data-dir="1">+</button>
+              <button type="button" class="slider-btn" data-slider="s-fs" data-dir="1">+</button>
             </div>
           </div>
           <div class="sg2">
             <div class="sg2-label"><span>Line Spacing</span> <span class="slider-val" id="s-lh-v">1.45</span></div>
             <div class="slider-wrap">
-              <button class="slider-btn" data-slider="s-lh" data-dir="-1">−</button>
+              <button type="button" class="slider-btn" data-slider="s-lh" data-dir="-1">−</button>
               <input type="range" id="s-lh" min="0.8" max="1.75" value="1.45" step="0.05"/>
-              <button class="slider-btn" data-slider="s-lh" data-dir="1">+</button>
+              <button type="button" class="slider-btn" data-slider="s-lh" data-dir="1">+</button>
             </div>
           </div>
           <div class="sg2">
             <div class="sg2-label"><span>Page Margin</span> <span class="slider-val" id="s-mg-v">1.0 cm</span></div>
             <div class="slider-wrap">
-              <button class="slider-btn" data-slider="s-mg" data-dir="-1">−</button>
+              <button type="button" class="slider-btn" data-slider="s-mg" data-dir="-1">−</button>
               <input type="range" id="s-mg" min="0" max="25" value="10" step="1"/>
-              <button class="slider-btn" data-slider="s-mg" data-dir="1">+</button>
+              <button type="button" class="slider-btn" data-slider="s-mg" data-dir="1">+</button>
             </div>
           </div>
           <div class="sg2">
             <div class="sg2-label"><span>Page Size</span></div>
-            <div class="dpick" id="s-psize">
-              <div class="dopt on" data-v="a4">A4</div>
-              <div class="dopt" data-v="letter">Letter</div>
-              <div class="dopt" data-v="legal">Legal</div>
+            <div class="dpick" id="s-psize" role="group" aria-label="Page size">
+              <button type="button" class="dopt on" data-v="a4" aria-pressed="true">A4</button>
+              <button type="button" class="dopt" data-v="letter" aria-pressed="false">Letter</button>
+              <button type="button" class="dopt" data-v="legal" aria-pressed="false">Legal</button>
             </div>
           </div>
           <div class="sg2">
             <div class="sg2-label"><span>Orientation</span></div>
-            <div class="dpick" id="s-orient">
-              <div class="dopt on" data-v="auto">Auto</div>
-              <div class="dopt" data-v="portrait">Portrait</div>
-              <div class="dopt" data-v="landscape">Landscape</div>
+            <div class="dpick" id="s-orient" role="group" aria-label="Orientation">
+              <button type="button" class="dopt on" data-v="auto" aria-pressed="true">Auto</button>
+              <button type="button" class="dopt" data-v="portrait" aria-pressed="false">Portrait</button>
+              <button type="button" class="dopt" data-v="landscape" aria-pressed="false">Landscape</button>
             </div>
           </div>
           <div class="sg2">
             <div class="sg2-label"><span>Cut Line Style</span></div>
-            <div class="dpick">
-              <div class="dopt on" data-d="dotted">·‧·</div>
-              <div class="dopt" data-d="dashed">- - -</div>
-              <div class="dopt" data-d="solid">———</div>
-              <div class="dopt" data-d="text">✂ cut</div>
-            </div>
-          </div>
-          <div class="sg2">
-            <div class="sg2-label"><span>Watermark Opacity</span> <span class="slider-val" id="s-wmo-v">7%</span></div>
-            <div class="slider-wrap">
-              <button class="slider-btn" data-slider="s-wmo" data-dir="-1">−</button>
-              <input type="range" id="s-wmo" min="0" max="30" value="7" step="1"/>
-              <button class="slider-btn" data-slider="s-wmo" data-dir="1">+</button>
-            </div>
-          </div>
-          <div class="sg2">
-            <div class="sg2-label"><span>Watermark Size</span> <span class="slider-val" id="s-wms-v">65%</span></div>
-            <div class="slider-wrap">
-              <button class="slider-btn" data-slider="s-wms" data-dir="-1">−</button>
-              <input type="range" id="s-wms" min="20" max="100" value="65" step="5"/>
-              <button class="slider-btn" data-slider="s-wms" data-dir="1">+</button>
+            <div class="dpick" role="group" aria-label="Cut line style">
+              <button type="button" class="dopt on" data-d="dotted" aria-pressed="true">·‧·</button>
+              <button type="button" class="dopt" data-d="dashed" aria-pressed="false">- - -</button>
+              <button type="button" class="dopt" data-d="solid" aria-pressed="false">———</button>
+              <button type="button" class="dopt" data-d="text" aria-pressed="false">✂ cut</button>
             </div>
           </div>
           <div class="sg2 settings-full">
-            <div class="sg2-label"><span>Watermark Source</span></div>
+            <div class="sg2-label"><span>Watermark Source</span><span class="slider-val" id="wm-src-badge">None</span></div>
             <div class="wm-select-wrap">
               <select id="s-wmsrc">
                 <option value="none" selected>None</option>
                 <option value="default">Default (Password Locked)</option>
+                <option value="template" id="wm-opt-tpl">Saved Template (None)</option>
                 <option value="custom">Custom upload…</option>
               </select>
               <input type="file" id="wm-file" accept="image/*" hidden/>
+            </div>
+            <div class="wm-actions" id="wm-actions" style="display:none;">
+              <button type="button" class="btn btn-ghost btn-xs" id="wm-change-btn" style="display:none;">🖼 Replace File</button>
+              <button type="button" class="btn btn-accent btn-xs" id="wm-save-tpl-btn" style="display:none;">💾 Save Template (Offline)</button>
+              <button type="button" class="btn btn-danger btn-xs" id="wm-rm-btn" style="display:none;">🗑 Remove</button>
+              <button type="button" class="btn btn-danger btn-xs" id="wm-del-tpl-btn" style="display:none;">🧹 Delete Saved Template</button>
+            </div>
+          </div>
+          <div class="sg2" id="wm-op-wrap" style="display:none;">
+            <div class="sg2-label"><span>Watermark Opacity</span> <span class="slider-val" id="s-wmo-v">7%</span></div>
+            <div class="slider-wrap">
+              <button type="button" class="slider-btn" data-slider="s-wmo" data-dir="-1">−</button>
+              <input type="range" id="s-wmo" min="0" max="30" value="7" step="1"/>
+              <button type="button" class="slider-btn" data-slider="s-wmo" data-dir="1">+</button>
+            </div>
+          </div>
+          <div class="sg2" id="wm-sz-wrap" style="display:none;">
+            <div class="sg2-label"><span>Watermark Size</span> <span class="slider-val" id="s-wms-v">65%</span></div>
+            <div class="slider-wrap">
+              <button type="button" class="slider-btn" data-slider="s-wms" data-dir="-1">−</button>
+              <input type="range" id="s-wms" min="20" max="100" value="65" step="5"/>
+              <button type="button" class="slider-btn" data-slider="s-wms" data-dir="1">+</button>
             </div>
           </div>
         </div>
@@ -257,20 +267,20 @@
     <div id="preview">
       <div id="preview-bar">
         <div style="display:flex; align-items:center; gap:9px; flex-wrap:wrap;">
-          <div class="pill-group" id="pv-mode">
-            <div class="pill" data-m="mono">Mono</div>
-            <div class="pill on" data-m="double">Double</div>
-            <div class="pill" data-m="quad">Quad</div>
-            <div class="pill" data-m="flow">Flow</div>
+          <div class="pill-group" id="pv-mode" role="group" aria-label="Preview layout mode">
+            <button type="button" class="pill" data-m="mono" aria-pressed="false">Mono</button>
+            <button type="button" class="pill on" data-m="double" aria-pressed="true">Double</button>
+            <button type="button" class="pill" data-m="quad" aria-pressed="false">Quad</button>
+            <button type="button" class="pill" data-m="flow" aria-pressed="false">Flow</button>
           </div>
-          <button id="ans-space-btn" title="Toggle blank space below questions for writing answers">Ans Space: OFF</button>
-          <button id="autofit-btn" title="Auto-fit content to page" style="display:none;">Auto-fit</button>
+          <button type="button" id="ans-space-btn" aria-pressed="false" title="Toggle blank space below questions for writing answers">Ans Space: OFF</button>
+          <button type="button" id="autofit-btn" title="Auto-fit content to page" style="display:none;">Auto-fit</button>
         </div>
         <div style="display:flex; align-items:center; gap:5px">
-          <button class="icon-btn" id="z-out" title="Zoom out">−</button>
+          <button type="button" class="icon-btn" id="z-out" title="Zoom out">−</button>
           <span style="font-size:11px; color:var(--t2); min-width:30px; text-align:center" id="z-lbl">55%</span>
-          <button class="icon-btn" id="z-in" title="Zoom in">+</button>
-          <button class="icon-btn" id="z-fit" title="Fit to window">⛶</button>
+          <button type="button" class="icon-btn" id="z-in" title="Zoom in">+</button>
+          <button type="button" class="icon-btn" id="z-fit" title="Fit to window">⛶</button>
         </div>
       </div>
       <div id="preview-vp"></div>
@@ -317,10 +327,10 @@
       <div class="info-sec-ttl">✍️ Formatting Rules / ফরম্যাটিং নিয়ম</div>
       <div class="step"><div class="sn">→</div><p class="info-p"><code>[EQ:\frac{1}{2}]</code> or <code>$...$</code> : Math equations (matrices, roots &amp; inequalities supported)<br><span style="color:var(--t2); font-size:11px;">গণিতের সমীকরণ, ম্যাট্রিক্স ও অসমতা রেন্ডার করে।</span></p></div>
       <div class="step"><div class="sn">→</div><p class="info-p"><code>[CHEM:2H2 + O2 -> 2H2O]</code> : Chemistry formulas</p></div>
-      <div class="step"><div class="sn">→</div><p class="info-p"><code>x[SUP:2]</code> / <code>C[SUB:3]</code> / <code>[SYM:alpha]</code></p></div>
+      <div class="step"><div class="sn">→</div><p class="info-p"><code>x[SUP:2]</code> / <code>C[SUB:3]</code> / <code>[SYM:alpha]</code> · <code>**bold**</code> · <code>_italic_</code></p></div>
     </div>
     <div>
-      <div class="info-sec-ttl">🤖 AI OCR (Gemini / ChatGPT)</div>
+      <div class="info-sec-ttl">🤖 AI OCR (ChatGPT / AI Tools)</div>
       <div class="prompt-tabs">
         <div class="prompt-tab on" data-ptab="img">📷 From Photo</div>
         <div class="prompt-tab" data-ptab="txt">📝 From Notes</div>
@@ -355,8 +365,6 @@
 
 <div id="toasts"></div>
 
-<script src="../libs/jszip.min.js"></script>
-<script src="../libs/katex.min.js"></script>
 <script type="module" src="./main.js"></script>
 </body>
 </html>
