@@ -9,7 +9,7 @@ import { sched, renderNow, invalidateRenderCache } from './renderer.js';
 import {
   applyQPFText, fitZoom, initSettings, initExamInfo, initImport,
   initZoom, initResize, initSliderButtons, initDiagramModal,
-  initInfoAndExports, initMathQuickBar, initUndoRedo, rebuildSecs
+  initInfoAndExports, initMathQuickBar, initUndoRedo, rebuildSecs, refreshPaperFontDropdown
 } from './editor-ui.js';
 
 function initMobileTabs() {
@@ -37,9 +37,17 @@ function initMobileTabs() {
 function init() {
   try { localStorage.setItem('shibu_last_tool', 'qp/index.html'); } catch (_) {}
   initTheme({ btnId: 'theme-btn', darkIconId: 'theme-icon-dark', lightIconId: 'theme-icon-light' });
-  initSiteRuntime();
+  const fontsReady = initSiteRuntime();
   applyVars();
   initSettings();
+  fontsReady?.then((recs) => {
+    refreshPaperFontDropdown();
+    if (recs && recs.length > 0) {
+      applyVars();
+      invalidateRenderCache();
+      renderNow();
+    }
+  }).catch(() => {});
   initExamInfo();
   initImport();
   initZoom();

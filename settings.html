@@ -229,6 +229,16 @@
           <button type="button" class="btn btn-ghost btn-xs" id="rst-font-ui">Reset</button>
         </div>
       </div>
+      <div class="s-row" style="align-items:flex-start;">
+        <div class="s-meta">
+          <div class="s-label">Additional QP Maker Fonts</div>
+          <div class="s-desc">Upload extra <code>.woff2</code>, <code>.ttf</code>, or <code>.otf</code> fonts to pick inside QP Maker Paper Settings.</div>
+          <div id="extra-fonts-list" style="display:flex;flex-direction:column;gap:6px;margin-top:8px;"></div>
+        </div>
+        <div class="font-slot-actions">
+          <label class="btn btn-primary btn-xs" style="cursor:pointer;">+ Add Paper Font<input type="file" accept=".woff2,.woff,.ttf,.otf" hidden id="up-font-extra"/></label>
+        </div>
+      </div>
     </section>
 
     <!-- Cache, Updates & Storage -->
@@ -286,11 +296,11 @@
     import { $, initTheme, setTheme, getThemePreference, toast } from './shared/js/dom.js';
     import {
       getSitePrefs, saveSitePrefs, initSiteRuntime,
-      saveCustomFont, getCustomFontMeta, clearCustomFont,
+      saveCustomFont, getCustomFontMeta, clearCustomFont, listCustomFonts,
       clearExtraCaches, refreshAppFromServer, animateLiveReveal,
       SUITE_LAST_UPDATED, SUITE_VERSION
-    } from './shared/js/site-prefs.js';
-    import { clearLibraryItems, getLibraryStats } from './shared/js/library-store.js';
+    } from './shared/js/site-prefs.js?v=17';
+    import { clearLibraryItems, getLibraryStats } from './shared/js/library-store.js?v=17';
 
     const syncThemeButtons = () => {
       const pref = getThemePreference('qpm-theme');
@@ -359,6 +369,38 @@
         const meta = await getCustomFontMeta(slot);
         $(`status-font-${slot}`).textContent = meta ? `Custom: ${meta.name}` : fontDefaults[slot];
       }
+      const listEl = $('extra-fonts-list');
+      if (listEl) {
+        const all = await listCustomFonts();
+        const extras = all.filter((f) => !f.isPrimary);
+        listEl.innerHTML = '';
+        if (!extras.length) {
+          const empty = document.createElement('div');
+          empty.className = 'font-status';
+          empty.style.color = 'var(--t3)';
+          empty.textContent = 'No additional paper fonts uploaded yet.';
+          listEl.appendChild(empty);
+        } else {
+          extras.forEach((f) => {
+            const row = document.createElement('div');
+            row.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 9px;border-radius:8px;background:var(--bg2);border:1px solid var(--border);';
+            const lbl = document.createElement('span');
+            lbl.className = 'font-status';
+            lbl.textContent = f.name;
+            const rm = document.createElement('button');
+            rm.type = 'button';
+            rm.className = 'btn btn-danger btn-xs';
+            rm.textContent = 'Remove';
+            rm.addEventListener('click', async () => {
+              await clearCustomFont(f.slot);
+              await refreshFontLabels();
+              toast(`Removed "${f.name}"`, 'info');
+            });
+            row.append(lbl, rm);
+            listEl.appendChild(row);
+          });
+        }
+      }
     }
     refreshFontLabels();
 
@@ -374,6 +416,7 @@
         } catch (err) {
           toast('Failed to load font: ' + err.message, 'error');
         }
+        e.target.value = '';
       });
       $(`rst-font-${slot}`).addEventListener('click', async () => {
         await clearCustomFont(slot);
@@ -381,6 +424,20 @@
         toast('Restored default font', 'info');
       });
     }
+
+    $('up-font-extra')?.addEventListener('change', async (e) => {
+      const f = e.target.files[0];
+      if (!f) return;
+      try {
+        const buf = await f.arrayBuffer();
+        await saveCustomFont('extra', f.name, buf);
+        await refreshFontLabels();
+        toast(`Paper font "${f.name}" saved for QP Maker!`, 'success');
+      } catch (err) {
+        toast('Failed to load font: ' + err.message, 'error');
+      }
+      e.target.value = '';
+    });
 
     // Cache info & clear
     async function updateCacheInfo() {
@@ -475,7 +532,8 @@
       saveSitePrefs({ animations: true, hasCustomFonts: false });
       animChk.checked = true;
       animLbl.textContent = 'ON';
-      for (const slot of ['bn', 'tt', 'ui']) await clearCustomFont(slot);
+      const allFonts = await listCustomFonts();
+      for (const rec of allFonts) await clearCustomFont(rec.slot);
       await refreshFontLabels();
       showSettingsConfirm(false);
       toast('Site settings restored to defaults. Saved drafts kept.', 'success');

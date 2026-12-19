@@ -172,3 +172,22 @@ Q: 1.5 is a decimal.
   assert.equal(s2.pageSize, 'legal');
   assert.equal(s2.sections[0].questions[0].text, s1.sections[0].questions[0].text);
 });
+
+test('serializeQPF and parseQPF round-trip PAPER_FONT selection including uploaded slots', () => {
+  const raw = `##META
+TOP_TITLE: Font Test
+PAPER_LANG: full-en
+PAPER_FONT: uploaded:extra_1
+##SECTION_A
+TYPE: short
+MARKS_PER_Q: 1
+Q: Check paper font metadata
+##END`;
+  const s1 = parseQPF(raw);
+  assert.equal(s1.paperFont, 'uploaded:extra_1');
+  const serialized = serializeQPF(s1);
+  assert.match(serialized, /PAPER_FONT: uploaded:extra_1/);
+  const s2 = parseQPF(serialized);
+  assert.equal(s2.paperFont, 'uploaded:extra_1');
+});
+

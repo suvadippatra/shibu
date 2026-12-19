@@ -16,6 +16,7 @@ Use the QP Maker to prepare Bengali or English papers for print or digital use:
 - Typeset mathematics and chemistry, including LaTeX-style equations, formulas, symbols, subscripts, and superscripts (KaTeX loads lazily when math markup appears)
 - Add custom or protected watermarks with a source-first setup, remove uploaded images anytime, or save a reusable watermark template in browser cache for offline reuse
 - Choose Mono, Double, Quad, or Booklet Flow layouts
+- Pick a Paper Font from presets or fonts uploaded to the system (via **Settings** or directly in QP Maker)
 - Adjust pagination and answer space, and preview the paper while editing (2-tab **Edit** / **Preview & Settings** layout on mobile)
 - Validate math delimiters and use undo/redo while editing
 - Print or save as PDF, export to ODT (on-demand JSZip), save/import `.qpf`, or convert to CBT format
@@ -40,7 +41,7 @@ Create portable, single-file computer-based exams, including NTA/JEE/NEET-style 
 
 Sketch diagrams, solve problems visually, or collaborate live inside the suite:
 
-- Embeds the official [Draw.Chat](https://draw.chat/) landing page seamlessly inside the app with a fullscreen toggle and quick reload control
+- Embeds the official [Draw.Chat](https://draw.chat/) landing page seamlessly inside a compact top bar with a circular **Info (`ⓘ`)** modal (usage guide & ownership disclaimer) and a circular **triple-dot (`⋮`)** menu containing **Back to Home**, **Reload**, **Fullscreen**, and **Theme** controls
 - Displays an attribution notice during load crediting the Draw.Chat team for their whiteboard platform
 - Requires an active internet connection (live online tool)
 
@@ -64,7 +65,7 @@ All PDF utilities run locally on your device:
 - **Fast Guest Mode:** First-time visitors load pages directly over the network with no service-worker interception; heavy libraries (`KaTeX`, `Cropper.js`, `JSZip`, `PDF.js`) load only when needed
 - **Opt-In Offline Mode:** Enabling offline caching installs the service worker and stores core assets locally; clicking **Refresh App** in `settings.html` clears stale caches and re-downloads all offline files
 - Import `.qpf` and `.cbt` files by dropping them on the landing page or pasting text
-- Resume recent drafts and manage previously saved items in the **Saved Library** (available when offline mode or app installation is active)
+- Resume recent drafts and manage previously saved items in the **Saved Library** using the per-item **triple-dot (`⋮`)** menu (**Edit**, **Rename**, **Delete**) when offline mode or app installation is active
 
 ## 🚀 Getting Started
 

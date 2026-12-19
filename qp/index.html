@@ -227,6 +227,18 @@
             </div>
           </div>
           <div class="sg2 settings-full">
+            <div class="sg2-label"><span>Paper Font</span><span class="slider-val" id="pfont-badge">Auto</span></div>
+            <div class="wm-select-wrap">
+              <select id="s-pfont" aria-label="Paper Font">
+                <option value="auto" selected>Auto (System / Language Default)</option>
+              </select>
+              <label class="btn btn-ghost btn-xs" style="cursor:pointer;white-space:nowrap;" title="Upload .woff2, .ttf, or .otf font to system storage">
+                📤 Upload
+                <input type="file" id="qp-font-file" accept=".woff2,.woff,.ttf,.otf" hidden/>
+              </label>
+            </div>
+          </div>
+          <div class="sg2 settings-full">
             <div class="sg2-label"><span>Watermark Source</span><span class="slider-val" id="wm-src-badge">None</span></div>
             <div class="wm-select-wrap">
               <select id="s-wmsrc">
@@ -365,6 +377,6 @@
 
 <div id="toasts"></div>
 
-<script type="module" src="./main.js"></script>
+<script type="module" src="./main.js?v=17"></script>
 </body>
 </html>

@@ -1,7 +1,8 @@
 /* ODT Document Exporter with Readable Math/Chem Conversion & Embedded Images */
 import { uid, safeDownload, toast } from '../shared/js/dom.js';
 import { SYM, findClosingBracket, stripMarkupLength } from '../shared/js/math-pipeline.js';
-import { S, BN_O, EN_O, bn, sl, isBnLabels, exFname, getActiveOrient, getPageDims, resolveAssetDataUrl, stripLeadingQNum } from './state.js';
+import { listCustomFonts } from '../shared/js/site-prefs.js';
+import { S, BUILTIN_PAPER_FONTS, BN_O, EN_O, bn, sl, isBnLabels, exFname, getActiveOrient, getPageDims, resolveAssetDataUrl, stripLeadingQNum } from './state.js';
 
 function xmlEsc(s) {
   if (!s && s !== 0) return '';
@@ -238,10 +239,30 @@ export async function exportODT() {
     `<?xml version="1.0" encoding="UTF-8"?><manifest:manifest xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0" manifest:version="1.3">${manifestEntries.join('')}</manifest:manifest>`
   );
 
+  let odtTitleFont = 'DM Serif Text,Tiro Bangla,serif';
+  let odtBodyFont = 'Tiro Bangla,serif';
+  const pf = S.paperFont || 'auto';
+  if (BUILTIN_PAPER_FONTS[pf]) {
+    odtTitleFont = BUILTIN_PAPER_FONTS[pf].odt;
+    odtBodyFont = BUILTIN_PAPER_FONTS[pf].odt;
+  } else if (pf.startsWith('uploaded:')) {
+    const slot = pf.slice(9);
+    const fonts = await listCustomFonts();
+    const match = fonts.find((f) => f.slot === slot);
+    if (match && match.name) {
+      const cleanName = match.name.replace(/\.(woff2?|ttf|otf)$/i, '').replace(/["'<>]/g, '').trim() || 'Tiro Bangla';
+      odtTitleFont = `${cleanName},Tiro Bangla,serif`;
+      odtBodyFont = `${cleanName},Tiro Bangla,serif`;
+    }
+  } else if (S.paperLang === 'full-en') {
+    odtTitleFont = 'Times New Roman,Liberation Serif,serif';
+    odtBodyFont = 'Times New Roman,Liberation Serif,serif';
+  }
+
   const TAB_STYLE = `<style:tab-stops><style:tab-stop style:position="${TAB1}" style:type="left"/><style:tab-stop style:position="${TAB2}" style:type="left"/><style:tab-stop style:position="${TAB3}" style:type="left"/></style:tab-stops>`;
   z.file(
     'content.xml',
-    `<?xml version="1.0" encoding="UTF-8"?><office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0" xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0" xmlns:xlink="http://www.w3.org/1999/xlink" office:version="1.3"><office:automatic-styles><style:style style:name="Center" style:family="paragraph"><style:paragraph-properties fo:text-align="center" fo:margin-bottom="0.08cm"/><style:text-properties fo:font-size="${activeFs}pt" fo:font-weight="bold" fo:font-family="DM Serif Text,Tiro Bangla,serif"/></style:style><style:style style:name="InfoRow" style:family="paragraph"><style:paragraph-properties fo:text-align="justify" fo:margin-bottom="0.08cm">${TAB_STYLE}</style:paragraph-properties><style:text-properties fo:font-size="${activeFs}pt" fo:font-family="DM Serif Text,Tiro Bangla,serif"/></style:style><style:style style:name="SecHeading" style:family="paragraph"><style:paragraph-properties fo:text-align="center" fo:margin-top="0.12cm" fo:margin-bottom="0.04cm"/><style:text-properties fo:font-size="${activeFs}pt" fo:font-weight="bold" fo:font-family="Tiro Bangla,serif"/></style:style><style:style style:name="SecRow" style:family="paragraph"><style:paragraph-properties fo:margin-bottom="0.04cm">${TAB_STYLE}</style:paragraph-properties><style:text-properties fo:font-size="${activeFs}pt" fo:font-weight="bold" fo:font-family="Tiro Bangla,serif"/></style:style><style:style style:name="Body" style:family="paragraph"><style:paragraph-properties fo:margin-bottom="0.06cm" fo:text-align="justify" fo:line-height="${Math.round(activeLh * 100)}%"/><style:text-properties fo:font-size="${activeFs}pt" fo:font-family="Tiro Bangla,serif"/></style:style><style:style style:name="MCQOpts" style:family="paragraph"><style:paragraph-properties fo:text-align="center" fo:margin-bottom="0.05cm">${TAB_STYLE}</style:paragraph-properties><style:text-properties fo:font-size="${activeFs}pt" fo:font-family="Tiro Bangla,serif"/></style:style><style:style style:name="Italic" style:family="text"><style:text-properties fo:font-style="italic"/></style:style><style:style style:name="BoldSpan" style:family="text"><style:text-properties fo:font-weight="bold"/></style:style><style:style style:name="InfoLeft" style:family="text"><style:text-properties fo:font-weight="bold"/></style:style><style:style style:name="SubSpan" style:family="text"><style:text-properties style:text-position="sub 58%"/></style:style><style:style style:name="SupSpan" style:family="text"><style:text-properties style:text-position="super 58%"/></style:style></office:automatic-styles><office:body><office:text>\n${body}</office:text></office:body></office:document-content>`
+    `<?xml version="1.0" encoding="UTF-8"?><office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0" xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0" xmlns:xlink="http://www.w3.org/1999/xlink" office:version="1.3"><office:automatic-styles><style:style style:name="Center" style:family="paragraph"><style:paragraph-properties fo:text-align="center" fo:margin-bottom="0.08cm"/><style:text-properties fo:font-size="${activeFs}pt" fo:font-weight="bold" fo:font-family="${xmlEsc(odtTitleFont)}"/></style:style><style:style style:name="InfoRow" style:family="paragraph"><style:paragraph-properties fo:text-align="justify" fo:margin-bottom="0.08cm">${TAB_STYLE}</style:paragraph-properties><style:text-properties fo:font-size="${activeFs}pt" fo:font-family="${xmlEsc(odtTitleFont)}"/></style:style><style:style style:name="SecHeading" style:family="paragraph"><style:paragraph-properties fo:text-align="center" fo:margin-top="0.12cm" fo:margin-bottom="0.04cm"/><style:text-properties fo:font-size="${activeFs}pt" fo:font-weight="bold" fo:font-family="${xmlEsc(odtBodyFont)}"/></style:style><style:style style:name="SecRow" style:family="paragraph"><style:paragraph-properties fo:margin-bottom="0.04cm">${TAB_STYLE}</style:paragraph-properties><style:text-properties fo:font-size="${activeFs}pt" fo:font-weight="bold" fo:font-family="${xmlEsc(odtBodyFont)}"/></style:style><style:style style:name="Body" style:family="paragraph"><style:paragraph-properties fo:margin-bottom="0.06cm" fo:text-align="justify" fo:line-height="${Math.round(activeLh * 100)}%"/><style:text-properties fo:font-size="${activeFs}pt" fo:font-family="${xmlEsc(odtBodyFont)}"/></style:style><style:style style:name="MCQOpts" style:family="paragraph"><style:paragraph-properties fo:text-align="center" fo:margin-bottom="0.05cm">${TAB_STYLE}</style:paragraph-properties><style:text-properties fo:font-size="${activeFs}pt" fo:font-family="${xmlEsc(odtBodyFont)}"/></style:style><style:style style:name="Italic" style:family="text"><style:text-properties fo:font-style="italic"/></style:style><style:style style:name="BoldSpan" style:family="text"><style:text-properties fo:font-weight="bold"/></style:style><style:style style:name="InfoLeft" style:family="text"><style:text-properties fo:font-weight="bold"/></style:style><style:style style:name="SubSpan" style:family="text"><style:text-properties style:text-position="sub 58%"/></style:style><style:style style:name="SupSpan" style:family="text"><style:text-properties style:text-position="super 58%"/></style:style></office:automatic-styles><office:body><office:text>\n${body}</office:text></office:body></office:document-content>`
   );
 
   const blob = await z.generateAsync({ type: 'blob', mimeType: 'application/vnd.oasis.opendocument.text', compression: 'DEFLATE' });

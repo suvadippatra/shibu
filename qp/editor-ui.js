@@ -9,8 +9,9 @@ import {
   clearWatermarkTemplate
 } from '../shared/js/wm-template-store.js';
 import { isLibraryEnabled, saveLibraryItem } from '../shared/js/library-store.js';
+import { listCustomFonts, saveCustomFont } from '../shared/js/site-prefs.js';
 import {
-  S, linkMode, BN_O, EN_O, HDGS_BN, HDGS_EN, TYPES,
+  S, BUILTIN_PAPER_FONTS, linkMode, BN_O, EN_O, HDGS_BN, HDGS_EN, TYPES,
   bn, sl, isBnLabels, getPtrLbl, getHdgs, getDefaultHeading,
   getActiveOrient, getPageDims, getPrintPageRule, getDisplayAssetUrl, applyVars, recalc,
   clearAutoFit, syncFields, exFname, validateScientificExpression,
@@ -18,6 +19,85 @@ import {
 } from './state.js';
 import { parseQPF, serializeQPF, auditQPFState, PROMPT_IMG, PROMPT_TXT } from './qpf-parser.js';
 import { sched, renderNow, runAutoFit, requestPasteReveal, invalidateRenderCache } from './renderer.js';
+
+function openQpInputModal({ title, fields = [], confirmLabel = 'Apply' }) {
+  return new Promise((resolve) => {
+    let modal = document.getElementById('qp-input-modal');
+    if (!modal) {
+      modal = document.createElement('div');
+      modal.id = 'qp-input-modal';
+      modal.style.cssText = 'position:fixed;inset:0;z-index:2500;background:rgba(0,0,0,0.6);display:none;align-items:center;justify-content:center;padding:14px;backdrop-filter:blur(3px);';
+      modal.innerHTML = `
+        <div class="wm-modal-panel" role="dialog" aria-modal="true">
+          <div class="wm-modal-hdr">
+            <span class="wm-modal-title" id="qp-im-title"></span>
+            <button type="button" class="icon-btn" id="qp-im-close" aria-label="Close">✕</button>
+          </div>
+          <div class="wm-modal-body" id="qp-im-body"></div>
+          <div class="wm-modal-ftr">
+            <button type="button" class="btn btn-ghost btn-sm" id="qp-im-cancel">Cancel</button>
+            <button type="button" class="btn btn-primary btn-sm" id="qp-im-ok"></button>
+          </div>
+        </div>`;
+      document.body.appendChild(modal);
+    }
+    const titleEl = document.getElementById('qp-im-title');
+    const bodyEl = document.getElementById('qp-im-body');
+    const okBtn = document.getElementById('qp-im-ok');
+    const cancelBtn = document.getElementById('qp-im-cancel');
+    const closeBtn = document.getElementById('qp-im-close');
+    titleEl.textContent = title || 'Input';
+    okBtn.textContent = confirmLabel;
+    bodyEl.innerHTML = '';
+
+    const inputs = {};
+    fields.forEach((f, idx) => {
+      const wrap = document.createElement('div');
+      wrap.style.cssText = 'display:flex;flex-direction:column;gap:4px;';
+      const lbl = document.createElement('label');
+      lbl.className = 'flabel';
+      lbl.textContent = f.label || '';
+      const inp = document.createElement('input');
+      inp.type = f.type || 'text';
+      inp.className = 'wm-pwd-input';
+      inp.value = f.value !== undefined && f.value !== null ? String(f.value) : '';
+      if (f.placeholder) inp.placeholder = f.placeholder;
+      if (f.min !== undefined) inp.min = String(f.min);
+      if (f.max !== undefined) inp.max = String(f.max);
+      wrap.append(lbl, inp);
+      bodyEl.appendChild(wrap);
+      inputs[f.name || `f${idx}`] = inp;
+    });
+
+    const cleanup = (val) => {
+      modal.style.display = 'none';
+      okBtn.onclick = null;
+      cancelBtn.onclick = null;
+      closeBtn.onclick = null;
+      modal.onclick = null;
+      document.removeEventListener('keydown', onKey);
+      resolve(val);
+    };
+    const submit = () => {
+      const out = {};
+      Object.entries(inputs).forEach(([k, inp]) => { out[k] = inp.value; });
+      cleanup(out);
+    };
+    const onKey = (e) => {
+      if (e.key === 'Escape') cleanup(null);
+      else if (e.key === 'Enter') { e.preventDefault(); submit(); }
+    };
+    okBtn.onclick = submit;
+    cancelBtn.onclick = () => cleanup(null);
+    closeBtn.onclick = () => cleanup(null);
+    modal.onclick = (e) => { if (e.target === modal) cleanup(null); };
+    document.addEventListener('keydown', onKey);
+
+    modal.style.display = 'flex';
+    const first = Object.values(inputs)[0];
+    if (first) setTimeout(() => { first.focus(); first.select?.(); }, 20);
+  });
+}
 
 const _undoStack = [];
 const _redoStack = [];
@@ -36,6 +116,7 @@ function captureSnapshot() {
     time: S.time,
     inst: S.inst,
     paperLang: S.paperLang,
+    paperFont: S.paperFont || 'auto',
     sections: dehydrateSectionsForHistory(S.sections)
   });
 }
@@ -252,9 +333,88 @@ export function initSliderButtons() {
   });
 }
 
+const SLOT_TAGS = { bn: 'Body Slot', tt: 'Title Slot', ui: 'UI Slot' };
+
+export async function refreshPaperFontDropdown() {
+  const sel = $('s-pfont');
+  if (!sel) return;
+  const fonts = await listCustomFonts();
+  sel.innerHTML = '';
+
+  const autoOpt = document.createElement('option');
+  autoOpt.value = 'auto';
+  autoOpt.textContent = 'Auto (System / Language Default)';
+  sel.appendChild(autoOpt);
+
+  if (fonts.length > 0) {
+    const grp = document.createElement('optgroup');
+    grp.label = 'System Uploaded Fonts';
+    fonts.forEach((f) => {
+      const opt = document.createElement('option');
+      opt.value = `uploaded:${f.slot}`;
+      const tag = SLOT_TAGS[f.slot];
+      opt.textContent = tag ? `${f.name} (${tag})` : f.name;
+      grp.appendChild(opt);
+    });
+    sel.appendChild(grp);
+  }
+
+  const builtGrp = document.createElement('optgroup');
+  builtGrp.label = 'Built-in Fonts';
+  Object.entries(BUILTIN_PAPER_FONTS).forEach(([id, info]) => {
+    const opt = document.createElement('option');
+    opt.value = id;
+    opt.textContent = info.label;
+    builtGrp.appendChild(opt);
+  });
+  sel.appendChild(builtGrp);
+
+  syncFields();
+}
+
 export function initSettings() {
   $('settings-panel-header')?.addEventListener('click', toggleSettingsPanel);
   $('autofit-btn')?.addEventListener('click', runAutoFit);
+
+  refreshPaperFontDropdown();
+  window.addEventListener('shibu:fonts-changed', () => {
+    refreshPaperFontDropdown().then(() => {
+      applyVars();
+      invalidateRenderCache();
+      renderNow();
+    });
+  });
+
+  $('s-pfont')?.addEventListener('change', (e) => {
+    S.paperFont = e.target.value || 'auto';
+    clearAutoFit();
+    applyVars();
+    invalidateRenderCache();
+    syncFields();
+    pushHistory();
+    renderNow();
+  });
+
+  $('qp-font-file')?.addEventListener('change', async (e) => {
+    const f = e.target.files?.[0];
+    if (!f) return;
+    try {
+      const buf = await f.arrayBuffer();
+      const saved = await saveCustomFont('extra', f.name, buf);
+      S.paperFont = `uploaded:${saved.slot}`;
+      await refreshPaperFontDropdown();
+      clearAutoFit();
+      applyVars();
+      invalidateRenderCache();
+      syncFields();
+      pushHistory();
+      renderNow();
+      toast(`Font "${f.name}" uploaded & applied to paper!`, 'success');
+    } catch (err) {
+      toast('Could not load font: ' + (err.message || err), 'error');
+    }
+    e.target.value = '';
+  });
 
   $('s-fs')?.addEventListener('input', (e) => {
     S.fontSize = parseFloat(e.target.value);
@@ -817,9 +977,14 @@ function mkSecCard(sec, idx) {
   });
 
   const hs = card.querySelector('.sec-hdg');
-  hs.addEventListener('change', (e) => {
+  hs.addEventListener('change', async (e) => {
     if (e.target.value === '__c') {
-      const c = prompt('Custom heading:', sec.heading || '');
+      const res = await openQpInputModal({
+        title: '✏️ Custom Section Heading',
+        fields: [{ name: 'heading', label: 'Section Heading', value: sec.heading || '', placeholder: 'Enter custom heading…' }],
+        confirmLabel: 'Save Heading'
+      });
+      const c = res ? String(res.heading || '').trim() : '';
       if (c) sec.heading = c; else { hs.value = sec.heading; return; }
     } else {
       sec.heading = e.target.value;
@@ -1239,13 +1404,18 @@ function addExtraImg(q, cont) {
   document.body.appendChild(inp); inp.click(); inp.remove();
 }
 
-function addExtraTbl(q, cont) {
-  const rawRows = prompt('Number of rows?', '3');
-  if (rawRows === null) return;
-  const rawCols = prompt('Number of columns?', '3');
-  if (rawCols === null) return;
-  const rows = parseInt(rawRows, 10);
-  const cols = parseInt(rawCols, 10);
+async function addExtraTbl(q, cont) {
+  const res = await openQpInputModal({
+    title: '⊞ Insert Table',
+    fields: [
+      { name: 'rows', label: 'Number of rows (1–30)', type: 'number', value: 3, min: 1, max: 30 },
+      { name: 'cols', label: 'Number of columns (1–12)', type: 'number', value: 3, min: 1, max: 12 }
+    ],
+    confirmLabel: 'Add Table'
+  });
+  if (!res) return;
+  const rows = parseInt(res.rows, 10);
+  const cols = parseInt(res.cols, 10);
   if (!rows || !cols || rows < 1 || cols < 1 || rows > 30 || cols > 12) { toast('Invalid table size.', 'warn'); return; }
   q.extra.push({ type: 'table', rows: Array.from({ length: rows }, () => Array(cols).fill('')), align: 'center' });
   renderExtras(q, cont); pushHistory(); sched();

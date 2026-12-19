@@ -12,6 +12,10 @@
   <link rel="stylesheet" href="./shared/css/tokens.css"/>
   <link rel="stylesheet" href="./shared/css/animations.css"/>
   <style>
+    html, body {
+      overflow-x: clip;
+      max-width: 100%;
+    }
     body {
       font-family: var(--font-ui);
       background: var(--bg);
@@ -20,6 +24,15 @@
       display: flex;
       flex-direction: column;
       transition: background .25s, color .25s;
+    }
+    @media (max-width: 560px) {
+      #topbar { padding: 0 8px; gap: 6px; }
+      .logo { gap: 6px; min-width: 0; }
+      .logo-text { font-size: 13px; white-space: nowrap; }
+      .logo-text em { display: none; }
+      .topbar-right { gap: 4px; min-width: 0; }
+      .topbar-right .btn-sm { padding: 4px 6px; font-size: 10.5px; }
+      .topbar-right .icon-btn { padding: 4px; }
     }
     .hub-pill-status {
       display: inline-flex;
@@ -277,6 +290,8 @@
       gap: 10px;
     }
     .lib-item {
+      position: relative;
+      overflow: visible;
       background: var(--bg1);
       border: 1px solid var(--border);
       border-radius: 14px;
@@ -292,6 +307,66 @@
       justify-content: space-between;
       gap: 8px;
     }
+    .lib-top-right {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      position: relative;
+    }
+    .lib-menu-btn {
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      border: 1px solid var(--border2);
+      background: var(--bg2);
+      color: var(--t2);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      padding: 0;
+      transition: background 0.15s, border-color 0.15s, color 0.15s;
+    }
+    .lib-menu-btn:hover, .lib-menu-btn[aria-expanded="true"] {
+      background: var(--bg3);
+      border-color: var(--accent2);
+      color: var(--accent3);
+    }
+    .lib-menu-dd {
+      position: absolute;
+      top: calc(100% + 5px);
+      right: 0;
+      min-width: 148px;
+      background: var(--bg1);
+      border: 1px solid var(--border2);
+      border-radius: 11px;
+      box-shadow: var(--shadow);
+      padding: 4px;
+      display: none;
+      flex-direction: column;
+      gap: 2px;
+      z-index: 60;
+    }
+    .lib-menu-dd.show { display: flex; }
+    .lib-menu-item {
+      width: 100%;
+      border: none;
+      background: transparent;
+      color: var(--t1);
+      font-family: var(--font-ui);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 7px 10px;
+      border-radius: 8px;
+      text-align: left;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      cursor: pointer;
+    }
+    .lib-menu-item:hover { background: var(--bg3); color: var(--accent3); }
+    .lib-menu-item.danger { color: var(--red2); }
+    .lib-menu-item.danger:hover { background: rgba(239, 68, 68, 0.12); color: var(--red2); }
     .lib-kind {
       font-size: 10px;
       font-weight: 800;
@@ -319,13 +394,26 @@
       word-break: break-word;
     }
     .lib-meta { font-size: 11.5px; color: var(--t2); }
-    .lib-actions {
-      display: flex;
+    .lib-rename-row {
+      display: none;
       align-items: center;
       gap: 6px;
       flex-wrap: wrap;
-      margin-top: 2px;
     }
+    .lib-rename-row.show { display: flex; }
+    .lib-rename-inp {
+      flex: 1;
+      min-width: 140px;
+      padding: 6px 9px;
+      border-radius: 8px;
+      border: 1px solid var(--border2);
+      background: var(--bg);
+      color: var(--t1);
+      font-family: var(--font-bn), var(--font-ui);
+      font-size: 12.5px;
+      outline: none;
+    }
+    .lib-rename-inp:focus { border-color: var(--accent); }
     .lib-empty {
       background: var(--bg1);
       border: 1px dashed var(--border2);
@@ -559,8 +647,17 @@
     import { $, initTheme, initDrawer, toast } from './shared/js/dom.js';
     import { renderTok } from './shared/js/math-pipeline.js';
     import { loadKatex, hasMathMarkup } from './shared/js/lazy-loaders.js';
-    import { initSiteRuntime, animateLiveReveal } from './shared/js/site-prefs.js';
-    import { isLibraryEnabled, listLibraryItems, deleteLibraryItem, formatRelativeTime } from './shared/js/library-store.js';
+    import { initSiteRuntime, animateLiveReveal } from './shared/js/site-prefs.js?v=17';
+    import * as libStore from './shared/js/library-store.js?v=17';
+    const { isLibraryEnabled, listLibraryItems, deleteLibraryItem, formatRelativeTime } = libStore;
+    const renameLibraryItem = async (id, title) => {
+      if (typeof libStore.renameLibraryItem === 'function') {
+        return libStore.renameLibraryItem(id, title);
+      }
+      const existing = await libStore.getLibraryItem?.(id);
+      if (!existing) return null;
+      return libStore.saveLibraryItem({ ...existing, title });
+    };
 
     initTheme({ btnId: 'theme-btn', darkIconId: 'theme-icon-dark', lightIconId: 'theme-icon-light', storageKey: 'qpm-theme' });
     initSiteRuntime();
@@ -808,6 +905,21 @@
 
     // Saved QP & CBT Library (shown when installed as PWA OR offline cache is enabled)
     let _libKind = 'all';
+    function closeAllLibMenus(exceptDd = null) {
+      document.querySelectorAll('.lib-menu-dd.show').forEach((dd) => {
+        if (dd !== exceptDd) {
+          dd.classList.remove('show');
+          dd.previousElementSibling?.setAttribute('aria-expanded', 'false');
+        }
+      });
+    }
+    document.addEventListener('click', (e) => {
+      if (!e.target.closest('.lib-top-right')) closeAllLibMenus();
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') closeAllLibMenus();
+    });
+
     async function renderSavedLibrary() {
       const sec = $('saved-library');
       const listEl = $('lib-list');
@@ -839,14 +951,69 @@
         const badge = document.createElement('span');
         badge.className = `lib-kind ${item.kind}`;
         badge.textContent = item.kind === 'cbt' ? 'CBT Exam' : 'QP Paper';
+
+        const topRight = document.createElement('div');
+        topRight.className = 'lib-top-right';
         const time = document.createElement('span');
         time.className = 'lib-time';
         time.textContent = formatRelativeTime(item.updatedAt);
-        top.append(badge, time);
 
+        const menuBtn = document.createElement('button');
+        menuBtn.type = 'button';
+        menuBtn.className = 'lib-menu-btn';
+        menuBtn.title = 'Options';
+        menuBtn.setAttribute('aria-label', 'Open item menu');
+        menuBtn.setAttribute('aria-haspopup', 'menu');
+        menuBtn.setAttribute('aria-expanded', 'false');
+        menuBtn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></svg>';
+
+        const dd = document.createElement('div');
+        dd.className = 'lib-menu-dd';
+        dd.setAttribute('role', 'menu');
+
+        const editBtn = document.createElement('button');
+        editBtn.type = 'button';
+        editBtn.className = 'lib-menu-item';
+        editBtn.setAttribute('role', 'menuitem');
+        editBtn.textContent = '✏️ Edit';
+
+        const renameBtn = document.createElement('button');
+        renameBtn.type = 'button';
+        renameBtn.className = 'lib-menu-item';
+        renameBtn.setAttribute('role', 'menuitem');
+        renameBtn.textContent = '🏷️ Rename';
+
+        const delBtn = document.createElement('button');
+        delBtn.type = 'button';
+        delBtn.className = 'lib-menu-item danger';
+        delBtn.setAttribute('role', 'menuitem');
+        delBtn.textContent = '🗑️ Delete';
+
+        dd.append(editBtn, renameBtn, delBtn);
+        topRight.append(time, menuBtn, dd);
+        top.append(badge, topRight);
+
+        const titleText = item.title || (item.kind === 'cbt' ? 'Untitled CBT Exam' : 'Untitled Question Paper');
         const title = document.createElement('div');
         title.className = 'lib-title';
-        title.textContent = item.title || (item.kind === 'cbt' ? 'Untitled CBT Exam' : 'Untitled Question Paper');
+        title.textContent = titleText;
+
+        const renameRow = document.createElement('div');
+        renameRow.className = 'lib-rename-row';
+        const renameInp = document.createElement('input');
+        renameInp.type = 'text';
+        renameInp.className = 'lib-rename-inp';
+        renameInp.value = titleText;
+        renameInp.setAttribute('aria-label', 'New title');
+        const renameSave = document.createElement('button');
+        renameSave.type = 'button';
+        renameSave.className = 'btn btn-primary btn-xs';
+        renameSave.textContent = 'Save';
+        const renameCancel = document.createElement('button');
+        renameCancel.type = 'button';
+        renameCancel.className = 'btn btn-ghost btn-xs';
+        renameCancel.textContent = 'Cancel';
+        renameRow.append(renameInp, renameSave, renameCancel);
 
         const meta = document.createElement('div');
         meta.className = 'lib-meta';
@@ -854,14 +1021,32 @@
         if (item.subtitle) parts.unshift(item.subtitle);
         meta.textContent = parts.join(' · ');
 
-        const actions = document.createElement('div');
-        actions.className = 'lib-actions';
+        const confirmWrap = document.createElement('div');
+        confirmWrap.className = 'inline-confirm';
+        confirmWrap.style.display = 'none';
+        const msg = document.createElement('span');
+        msg.className = 'inline-confirm-msg';
+        msg.textContent = 'Delete this item?';
+        const yesBtn = document.createElement('button');
+        yesBtn.type = 'button';
+        yesBtn.className = 'btn btn-danger-solid btn-xs';
+        yesBtn.textContent = 'Confirm';
+        const noBtn = document.createElement('button');
+        noBtn.type = 'button';
+        noBtn.className = 'btn btn-ghost btn-xs';
+        noBtn.textContent = 'Cancel';
+        confirmWrap.append(msg, yesBtn, noBtn);
 
-        const editBtn = document.createElement('button');
-        editBtn.type = 'button';
-        editBtn.className = 'btn btn-primary btn-xs';
-        editBtn.textContent = '✏️ Edit';
+        menuBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const willOpen = !dd.classList.contains('show');
+          closeAllLibMenus(willOpen ? dd : null);
+          dd.classList.toggle('show', willOpen);
+          menuBtn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+        });
+
         editBtn.addEventListener('click', () => {
+          closeAllLibMenus();
           try {
             if (item.kind === 'cbt') {
               sessionStorage.setItem('shibu_pending_cbt_lib', item.id);
@@ -875,34 +1060,48 @@
           }
         });
 
-        const delBtn = document.createElement('button');
-        delBtn.type = 'button';
-        delBtn.className = 'btn btn-danger btn-xs';
-        delBtn.textContent = '🗑 Delete';
-
-        const confirmWrap = document.createElement('div');
-        confirmWrap.className = 'inline-confirm';
-        confirmWrap.style.display = 'none';
-        const msg = document.createElement('span');
-        msg.className = 'inline-confirm-msg';
-        msg.textContent = 'Delete?';
-        const yesBtn = document.createElement('button');
-        yesBtn.type = 'button';
-        yesBtn.className = 'btn btn-danger-solid btn-xs';
-        yesBtn.textContent = 'Confirm';
-        const noBtn = document.createElement('button');
-        noBtn.type = 'button';
-        noBtn.className = 'btn btn-ghost btn-xs';
-        noBtn.textContent = 'Cancel';
-        confirmWrap.append(msg, yesBtn, noBtn);
+        const openRename = (show) => {
+          title.style.display = show ? 'none' : '';
+          renameRow.classList.toggle('show', show);
+          if (show) {
+            confirmWrap.style.display = 'none';
+            renameInp.value = title.textContent;
+            setTimeout(() => { renameInp.focus(); renameInp.select(); }, 10);
+          }
+        };
+        const submitRename = async () => {
+          const val = renameInp.value.trim();
+          if (!val) {
+            toast('Title cannot be empty.', 'warn');
+            renameInp.focus();
+            return;
+          }
+          const updated = await renameLibraryItem(item.id, val);
+          if (updated) {
+            toast(`Renamed to "${updated.title}"`, 'success');
+            renderSavedLibrary();
+          } else {
+            toast('Could not rename item.', 'error');
+          }
+        };
+        renameBtn.addEventListener('click', () => {
+          closeAllLibMenus();
+          openRename(true);
+        });
+        renameCancel.addEventListener('click', () => openRename(false));
+        renameSave.addEventListener('click', submitRename);
+        renameInp.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter') { e.preventDefault(); submitRename(); }
+          else if (e.key === 'Escape') openRename(false);
+        });
 
         delBtn.addEventListener('click', () => {
-          delBtn.style.display = 'none';
+          closeAllLibMenus();
+          openRename(false);
           confirmWrap.style.display = 'inline-flex';
         });
         noBtn.addEventListener('click', () => {
           confirmWrap.style.display = 'none';
-          delBtn.style.display = '';
         });
         yesBtn.addEventListener('click', async () => {
           await deleteLibraryItem(item.id);
@@ -910,8 +1109,7 @@
           renderSavedLibrary();
         });
 
-        actions.append(editBtn, delBtn, confirmWrap);
-        card.append(top, title, meta, actions);
+        card.append(top, title, renameRow, meta, confirmWrap);
         listEl.appendChild(card);
       });
     }
@@ -975,7 +1173,9 @@
     try { isOfflineOptIn = localStorage.getItem('shibu_offline_enabled') === '1'; } catch (_) {}
     syncOfflineBtn(isOfflineOptIn);
     if (isOfflineOptIn && canSW) {
-      navigator.serviceWorker.register('./sw.js').catch(() => {});
+      navigator.serviceWorker.register('./sw.js').then((reg) => {
+        reg.update().catch(() => {});
+      }).catch(() => {});
     }
     offlineBtn?.addEventListener('click', () => {
       let enabled = false;

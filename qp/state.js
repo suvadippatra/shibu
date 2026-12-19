@@ -1,6 +1,7 @@
 /* QP Maker State, Constants, Bengali Scientific Validator, and Fit Checker */
 import { $, $$ } from '../shared/js/dom.js';
 import { findUnmatchedMathTokens } from '../shared/js/math-pipeline.js';
+import { getFontFamilyForSlot } from '../shared/js/site-prefs.js';
 
 export const BN_L = ['ক', 'খ', 'গ', 'ঘ', 'ঙ', 'চ', 'ছ', 'জ', 'ঝ', 'ঞ'];
 export const EN_L = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J'];
@@ -27,6 +28,14 @@ export const TYPES = [
   { v: 'long', l: 'Long Answer' }
 ];
 
+export const BUILTIN_PAPER_FONTS = {
+  'builtin:tiro': { label: 'Tiro Bangla (Classic)', css: "'Tiro Bangla', 'Times New Roman', serif", odt: 'Tiro Bangla, serif' },
+  'builtin:dm-serif': { label: 'DM Serif Text (Display)', css: "'DM Serif Text', 'Tiro Bangla', Georgia, serif", odt: 'DM Serif Text, Tiro Bangla, serif' },
+  'builtin:times': { label: 'Times New Roman (Exam)', css: "'Times New Roman', 'Liberation Serif', Georgia, 'Tiro Bangla', serif", odt: 'Times New Roman, Liberation Serif, serif' },
+  'builtin:jakarta': { label: 'Plus Jakarta Sans (Modern)', css: "'Plus Jakarta Sans', 'Tiro Bangla', system-ui, sans-serif", odt: 'Plus Jakarta Sans, Tiro Bangla, sans-serif' },
+  'builtin:mono': { label: 'Monospace (Typewriter)', css: "'Cascadia Mono', 'SFMono-Regular', ui-monospace, 'Tiro Bangla', monospace", odt: 'Liberation Mono, monospace' }
+};
+
 export const S = {
   topTitle: '',
   klass: '',
@@ -35,6 +44,7 @@ export const S = {
   inst: '',
   fullMarks: 0,
   paperLang: 'full-bn',
+  paperFont: 'auto',
   fontSize: 11,
   lineHeight: 1.45,
   margin: 1.0,
@@ -123,11 +133,40 @@ export function getPrintPageRule() {
   return `@page { size: ${dims.w}mm ${dims.h}mm; margin: 0; }`;
 }
 
+export function resolvePaperFontCss() {
+  const pf = S.paperFont || 'auto';
+  if (pf === 'auto') return null;
+  if (BUILTIN_PAPER_FONTS[pf]) return BUILTIN_PAPER_FONTS[pf].css;
+  if (pf.startsWith('uploaded:')) {
+    const stack = getFontFamilyForSlot(pf.slice(9));
+    return stack || null;
+  }
+  return null;
+}
+
+export function getEffectiveMeasFont() {
+  return (
+    resolvePaperFontCss() ||
+    (S.paperLang === 'full-en' ? "'Times New Roman', 'Liberation Serif', Georgia, var(--font-bn)" : 'var(--font-bn)')
+  );
+}
+
 export function applyVars() {
   const af = S.autoFit;
-  document.documentElement.style.setProperty('--p-fsize', (af ? af.fontSize : S.fontSize) + 'pt');
-  document.documentElement.style.setProperty('--p-lh', af ? af.lineHeight : S.lineHeight);
-  document.documentElement.style.setProperty('--p-margin', (af ? af.margin : S.margin) + 'cm');
+  const rootStyle = document.documentElement.style;
+  rootStyle.setProperty('--p-fsize', (af ? af.fontSize : S.fontSize) + 'pt');
+  rootStyle.setProperty('--p-lh', af ? af.lineHeight : S.lineHeight);
+  rootStyle.setProperty('--p-margin', (af ? af.margin : S.margin) + 'cm');
+  const fontCss = resolvePaperFontCss();
+  if (fontCss) {
+    rootStyle.setProperty('--p-font', fontCss);
+    rootStyle.setProperty('--p-tt-font', fontCss);
+    rootStyle.setProperty('--p-en-font', fontCss);
+  } else {
+    rootStyle.removeProperty('--p-font');
+    rootStyle.removeProperty('--p-tt-font');
+    rootStyle.removeProperty('--p-en-font');
+  }
 }
 
 /* Lightweight in-memory asset cache so undo snapshots stay tiny and Quad preview reuses decoded Blob URLs */
@@ -251,6 +290,7 @@ export function buildQpSnapshot() {
     time: S.time,
     inst: S.inst,
     paperLang: S.paperLang,
+    paperFont: S.paperFont || 'auto',
     fontSize: S.fontSize,
     lineHeight: S.lineHeight,
     margin: S.margin,
@@ -422,6 +462,16 @@ export function syncFields() {
   if ($('s-mg')) { $('s-mg').value = S.margin * 10; $('s-mg-v').textContent = S.margin.toFixed(1) + ' cm'; }
   if ($('s-wmo')) { $('s-wmo').value = S.wmOpacity; $('s-wmo-v').textContent = S.wmOpacity + '%'; }
   if ($('s-wms')) { $('s-wms').value = S.wmSize; $('s-wms-v').textContent = S.wmSize + '%'; }
+  const pfSel = $('s-pfont');
+  if (pfSel) {
+    const targetVal = S.paperFont || 'auto';
+    const hasOpt = Array.from(pfSel.options).some((o) => o.value === targetVal);
+    pfSel.value = hasOpt ? targetVal : 'auto';
+    const selOpt = pfSel.options[pfSel.selectedIndex];
+    if ($('pfont-badge')) {
+      $('pfont-badge').textContent = pfSel.value === 'auto' ? 'Auto' : (selOpt ? selOpt.textContent.slice(0, 22) : 'Custom');
+    }
+  }
   const srcVal = S.wmSrc || 'none';
   if ($('s-wmsrc')) { $('s-wmsrc').value = srcVal; }
   const wmActive =

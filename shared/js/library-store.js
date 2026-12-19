@@ -135,6 +135,53 @@ export async function deleteLibraryItem(id) {
   }
 }
 
+export async function renameLibraryItem(id, newTitle) {
+  const trimmed = String(newTitle || '').trim();
+  if (!id || !trimmed) return null;
+  try {
+    const existing = await getLibraryItem(id);
+    if (!existing) return null;
+    const nextPayload = existing.payload ? { ...existing.payload } : undefined;
+    if (nextPayload) {
+      if (existing.kind === 'cbt') {
+        if (nextPayload.snapshot && typeof nextPayload.snapshot === 'object') {
+          nextPayload.snapshot = { ...nextPayload.snapshot, examTitle: trimmed };
+        }
+        if (typeof nextPayload.cbt === 'string') {
+          if (/^EXAM_TITLE:/m.test(nextPayload.cbt)) {
+            nextPayload.cbt = nextPayload.cbt.replace(/^EXAM_TITLE:.*$/m, `EXAM_TITLE: ${trimmed}`);
+          }
+        }
+      } else {
+        if (nextPayload.snapshot && typeof nextPayload.snapshot === 'object') {
+          nextPayload.snapshot = { ...nextPayload.snapshot, topTitle: trimmed };
+        }
+        if (typeof nextPayload.qpf === 'string') {
+          if (/^TOP_TITLE:/m.test(nextPayload.qpf)) {
+            nextPayload.qpf = nextPayload.qpf.replace(/^TOP_TITLE:.*$/m, `TOP_TITLE: ${trimmed}`);
+          }
+        }
+      }
+    }
+    const db = await openDb();
+    const updated = {
+      ...existing,
+      title: trimmed,
+      updatedAt: Date.now(),
+      ...(nextPayload ? { payload: nextPayload } : {})
+    };
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, 'readwrite');
+      tx.objectStore(STORE_NAME).put(updated);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    return updated;
+  } catch (_) {
+    return null;
+  }
+}
+
 export async function clearLibraryItems() {
   try {
     const db = await openDb();

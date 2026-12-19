@@ -1,4 +1,4 @@
-const CACHE_NAME = 'shibu-suite-v15';
+const CACHE_NAME = 'shibu-suite-v17';
 
 const CORE_ASSETS = [
   './',
@@ -68,15 +68,16 @@ self.addEventListener('install', () => {
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
-    caches.keys().then((keys) =>
-      Promise.all(
-        keys
-          .filter((k) => k !== CACHE_NAME && k !== 'shibu-wm-template-v1')
-          .map((k) => caches.delete(k))
+    caches.keys()
+      .then((keys) =>
+        Promise.all(
+          keys
+            .filter((k) => k !== CACHE_NAME && k !== 'shibu-wm-template-v1')
+            .map((k) => caches.delete(k))
+        )
       )
-    )
+      .then(() => self.clients.claim())
   );
-  self.clients.claim();
 });
 
 self.addEventListener('message', (event) => {
@@ -88,7 +89,16 @@ self.addEventListener('message', (event) => {
   if (event.data.type === 'CACHE_ALL') {
     event.waitUntil(
       caches.open(CACHE_NAME)
-        .then((cache) => cache.addAll(CORE_ASSETS))
+        .then((cache) =>
+          Promise.all(
+            CORE_ASSETS.map(async (asset) => {
+              const req = new Request(asset, { cache: 'reload' });
+              const resp = await fetch(req);
+              if (!resp || !resp.ok) throw new Error(`Failed to cache ${asset}`);
+              await cache.put(new Request(new URL(asset, self.location.href).href), resp);
+            })
+          )
+        )
         .then(() => {
           event.ports[0]?.postMessage({ ok: true });
         })
@@ -104,15 +114,16 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
   if (url.origin !== self.location.origin) return;
 
-  // Normalize the cache key: strip query params so ignoreSearch:true is consistent
-  const normalizedUrl = url.origin + url.pathname;
+  // Strip navigation/sample params for HTML routes; preserve ?v= cache-busters on JS/CSS
+  const isCodeAsset = /\.(js|mjs|css)$/i.test(url.pathname) && url.searchParams.has('v');
+  const normalizedUrl = isCodeAsset ? (url.origin + url.pathname + '?v=' + url.searchParams.get('v')) : (url.origin + url.pathname);
   const normalizedRequest = new Request(normalizedUrl, { headers: event.request.headers });
 
   event.respondWith(
     caches.match(normalizedRequest).then((cached) => {
       if (cached) {
-        // Stale-while-revalidate: serve cached, refresh in background
-        fetch(event.request)
+        // Stale-while-revalidate: serve cached, refresh from network (bypassing browser HTTP cache)
+        fetch(event.request, { cache: 'no-cache' })
           .then((resp) => {
             if (resp && resp.ok) {
               caches.open(CACHE_NAME).then((c) => c.put(normalizedRequest, resp));

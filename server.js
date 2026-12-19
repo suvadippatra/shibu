@@ -39,8 +39,9 @@ const COMPRESSIBLE_EXTS = new Set([
 
 function sendFileResponse(req, res, targetPath, stats) {
   const etag = `W/"${stats.size}-${Math.trunc(stats.mtimeMs)}"`;
-  const isSw = path.basename(targetPath) === 'sw.js';
-  const cacheControl = isSw ? 'no-cache' : 'public, max-age=300';
+  const ext = path.extname(targetPath).toLowerCase();
+  const isCodeOrDoc = ext === '.html' || ext === '.js' || ext === '.mjs' || ext === '.css' || ext === '.json' || ext === '.webmanifest' || path.basename(targetPath) === 'sw.js';
+  const cacheControl = isCodeOrDoc ? 'no-cache' : 'public, max-age=86400';
 
   if (req.headers['if-none-match'] === etag) {
     res.writeHead(304, {

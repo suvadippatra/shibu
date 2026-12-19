@@ -1,4 +1,5 @@
 import { $, $$, initTheme, toast, safeDownload } from '../shared/js/dom.js';
+import { initSiteRuntime } from '../shared/js/site-prefs.js';
 import {
   saveWatermarkTemplate,
   getWatermarkTemplate,
@@ -7,6 +8,7 @@ import {
 } from '../shared/js/wm-template-store.js';
 
 initTheme({ storageKey: 'qpm-theme' });
+initSiteRuntime();
 
 const state = {
   pdfFile: null,
@@ -564,7 +566,14 @@ document.addEventListener('DOMContentLoaded', () => {
   $('apply-btn')?.addEventListener('click', applyWatermark);
 
   $('open-browser-btn')?.addEventListener('click', () => {
-    if (state.lastUrl) window.open(state.lastUrl, '_blank', 'noopener');
+    if (!state.lastUrl) return;
+    const a = document.createElement('a');
+    a.href = state.lastUrl;
+    a.target = '_blank';
+    a.rel = 'noopener';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
   });
 
   $('download-btn')?.addEventListener('click', () => {

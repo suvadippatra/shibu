@@ -6,7 +6,7 @@ import { triggerPasteStageAnimation } from '../shared/js/site-prefs.js';
 import {
   S, BN_O, EN_O, bn, sl, isBnLabels,
   getActiveOrient, getPageDims, getDisplayAssetUrl,
-  applyVars, showAutoFitBtn, checkFit, stripLeadingQNum
+  getEffectiveMeasFont, applyVars, showAutoFitBtn, checkFit, stripLeadingQNum
 } from './state.js';
 
 const MM_TO_PX = 96 / 25.4; // 3.7795275591
@@ -332,7 +332,7 @@ export function buildSet(asBlocks = false) {
   let h = `<div class="qp-title" style="font-size:14pt">${esc(S.topTitle || 'Question Paper')}</div>`;
 
   if ((S.subject || '').length > 26) {
-    h += `<div class="qp-info" style="font-size:var(--p-fsize)"><span>${fmLabel}: ${bn(fm)}</span><span>${classLabel}: ${klass}</span><span>${timeLabel}: ${bn(S.time)} ${timeUnit}</span></div><div style="text-align:center;font-family:var(--font-tt);font-size:var(--p-fsize);padding-bottom:2pt;">${subjectLabel}: ${subj}</div>`;
+    h += `<div class="qp-info" style="font-size:var(--p-fsize)"><span>${fmLabel}: ${bn(fm)}</span><span>${classLabel}: ${klass}</span><span>${timeLabel}: ${bn(S.time)} ${timeUnit}</span></div><div style="text-align:center;font-family:var(--p-tt-font);font-size:var(--p-fsize);padding-bottom:2pt;">${subjectLabel}: ${subj}</div>`;
   } else {
     h += `<div class="qp-info" style="font-size:var(--p-fsize)"><span>${fmLabel}: ${bn(fm)}</span><span>${classLabel}: ${klass} &nbsp;|&nbsp; ${subjectLabel}: ${subj}</span><span>${timeLabel}: ${bn(S.time)} ${timeUnit}</span></div>`;
   }
@@ -524,7 +524,7 @@ function buildContentCacheKey(usableW, availH_PX, curFs, curLh, curMg, isPortrai
     ).join(';')}`
   ).join('#');
   return [
-    S.topTitle, S.klass, S.subject, S.time, S.inst, S.fullMarks, S.paperLang, S.ansSpace ? 1 : 0,
+    S.topTitle, S.klass, S.subject, S.time, S.inst, S.fullMarks, S.paperLang, S.paperFont || 'auto', S.ansSpace ? 1 : 0,
     S.pageSize, isPortrait ? 'p' : 'l', usableW, Math.round(availH_PX), curFs, curLh, curMg, secSig
   ].join('||');
 }
@@ -626,7 +626,7 @@ export async function render() {
         document.body.appendChild(measDiv);
       }
       measDiv.style.width = usableW;
-      measDiv.style.fontFamily = S.paperLang === 'full-en' ? "'Times New Roman', 'Liberation Serif', Georgia, var(--font-bn)" : 'var(--font-bn)';
+      measDiv.style.fontFamily = getEffectiveMeasFont();
       measDiv.style.fontSize = curFs + 'pt';
       measDiv.style.lineHeight = curLh;
       measDiv.style.padding = '0';
@@ -719,7 +719,7 @@ export async function runAutoFit() {
         : `calc((${pDims.w}mm - 1.2cm) / 2 - ${m * 2}cm)`;
     mDiv.style.width = colW;
     mDiv.style.padding = '0';
-    mDiv.style.fontFamily = S.paperLang === 'full-en' ? "'Times New Roman', 'Liberation Serif', Georgia, var(--font-bn)" : 'var(--font-bn)';
+    mDiv.style.fontFamily = getEffectiveMeasFont();
     mDiv.style.fontSize = f + 'pt';
     mDiv.style.lineHeight = l;
     mDiv.style.setProperty('--p-fsize', f + 'pt');

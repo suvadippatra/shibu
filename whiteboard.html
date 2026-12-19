@@ -24,6 +24,118 @@
       flex-direction: column;
       height: 100dvh;
     }
+    #topbar.wb-topbar {
+      height: 38px;
+      padding: 0 10px;
+      gap: 8px;
+    }
+    .wb-heading {
+      font-size: 13px;
+      font-weight: 700;
+      letter-spacing: -0.015em;
+      color: var(--t1);
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .wb-heading em {
+      color: var(--accent3);
+      font-style: normal;
+      font-weight: 600;
+      font-size: 12px;
+    }
+    .wb-controls {
+      margin-left: auto;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      position: relative;
+    }
+    .wb-circle-btn {
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      border: 1px solid var(--border2);
+      background: var(--bg2);
+      color: var(--t1);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s, transform 0.12s;
+      padding: 0;
+      flex-shrink: 0;
+    }
+    .wb-circle-btn:hover {
+      background: var(--bg3);
+      border-color: var(--accent2);
+      color: var(--accent3);
+    }
+    .wb-circle-btn:active {
+      transform: scale(0.92);
+    }
+    .wb-circle-btn[aria-expanded="true"] {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+    }
+    @media (pointer: coarse) {
+      #topbar.wb-topbar { height: 40px; }
+      .wb-circle-btn { width: 32px; height: 32px; }
+    }
+    .wb-menu-wrap {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+    }
+    .wb-menu-dd {
+      position: absolute;
+      top: calc(100% + 6px);
+      right: 0;
+      min-width: 190px;
+      background: var(--bg1);
+      border: 1px solid var(--border2);
+      border-radius: 12px;
+      box-shadow: var(--shadow);
+      padding: 5px;
+      display: none;
+      flex-direction: column;
+      gap: 2px;
+      z-index: 500;
+    }
+    .wb-menu-dd.show {
+      display: flex;
+    }
+    .wb-menu-item {
+      width: 100%;
+      border: none;
+      background: transparent;
+      color: var(--t1);
+      font-family: var(--font-ui);
+      font-size: 12.5px;
+      font-weight: 600;
+      padding: 8px 10px;
+      border-radius: 8px;
+      text-align: left;
+      text-decoration: none;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      cursor: pointer;
+      transition: background 0.14s, color 0.14s;
+    }
+    .wb-menu-item:hover {
+      background: var(--bg3);
+      color: var(--accent3);
+    }
+    .wb-menu-sep {
+      height: 1px;
+      background: var(--border);
+      margin: 3px 4px;
+    }
     #dc-stage {
       position: relative;
       flex: 1;
@@ -119,22 +231,95 @@
     #dc-stage:-webkit-full-screen .dc-fs-exit {
       display: inline-flex;
     }
+    /* Info Modal */
+    #dc-info-modal {
+      position: fixed;
+      inset: 0;
+      z-index: 1200;
+      background: rgba(0, 0, 0, 0.62);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 14px;
+      backdrop-filter: blur(3px);
+    }
+    #dc-info-modal.show { display: flex; }
+    .dc-info-panel {
+      width: min(460px, 95vw);
+      max-height: 88dvh;
+      background: var(--bg1);
+      border: 1px solid var(--border2);
+      border-radius: var(--r);
+      box-shadow: var(--shadow);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .dc-info-body {
+      padding: 14px 16px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      font-size: 12.5px;
+      line-height: 1.55;
+      color: var(--t2);
+    }
+    .dc-info-list {
+      padding-left: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .dc-info-list strong { color: var(--t1); }
+    .dc-disclaimer {
+      background: rgba(245, 158, 11, 0.1);
+      border: 1px solid rgba(245, 158, 11, 0.35);
+      border-radius: var(--r2);
+      padding: 10px 12px;
+      font-size: 12px;
+      line-height: 1.55;
+      color: var(--t1);
+    }
+    .dc-disclaimer a { color: var(--accent3); }
     @media (max-width: 520px) {
       .dc-brand-lbl { display: none; }
     }
   </style>
 </head>
 <body>
-  <header id="topbar">
-    <a class="btn btn-ghost btn-sm" href="./index.html" title="Back to Home Hub">← Home</a>
-    <div class="logo-text" style="margin-left:4px;">🎨 Whiteboard <em class="dc-brand-lbl">· Draw.Chat</em></div>
-    <div class="topbar-right">
-      <button type="button" class="btn btn-ghost btn-sm" id="dc-reload" title="Reload whiteboard">↻ Reload</button>
-      <button type="button" class="btn btn-primary btn-sm" id="dc-fs" title="Toggle fullscreen whiteboard">⛶ Fullscreen</button>
-      <button type="button" class="icon-btn" id="theme-btn" title="Toggle theme" aria-label="Toggle dark/light mode">
-        <svg id="theme-icon-dark" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z"/></svg>
-        <svg id="theme-icon-light" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" style="display:none"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
+  <header id="topbar" class="wb-topbar">
+    <div class="wb-heading">🎨 Whiteboard <em class="dc-brand-lbl">· Draw.Chat</em></div>
+    <div class="wb-controls">
+      <button type="button" class="wb-circle-btn" id="dc-info-btn" title="How to use &amp; Ownership Info" aria-label="Whiteboard usage and ownership information" aria-haspopup="dialog">
+        <svg width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="12" cy="12" r="9"/>
+          <line x1="12" y1="16" x2="12" y2="11"/>
+          <circle cx="12" cy="7.5" r="0.8" fill="currentColor" stroke="none"/>
+        </svg>
       </button>
+
+      <div class="wb-menu-wrap" id="dc-menu-wrap">
+        <button type="button" class="wb-circle-btn" id="dc-menu-btn" title="Whiteboard Menu" aria-label="Open whiteboard menu" aria-haspopup="menu" aria-expanded="false">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <circle cx="12" cy="5" r="2"/>
+            <circle cx="12" cy="12" r="2"/>
+            <circle cx="12" cy="19" r="2"/>
+          </svg>
+        </button>
+
+        <div class="wb-menu-dd" id="dc-menu-dd" role="menu" aria-label="Whiteboard actions">
+          <a class="wb-menu-item" href="./index.html" id="dc-back" role="menuitem">← Back to Home</a>
+          <button type="button" class="wb-menu-item" id="dc-reload" role="menuitem">↻ Reload Whiteboard</button>
+          <button type="button" class="wb-menu-item" id="dc-fs" role="menuitem">⛶ Fullscreen</button>
+          <div class="wb-menu-sep" role="separator"></div>
+          <button type="button" class="wb-menu-item" id="theme-btn" role="menuitem" aria-label="Toggle dark/light mode">
+            <svg id="theme-icon-dark" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z"/></svg>
+            <svg id="theme-icon-light" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" style="display:none"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
+            <span id="wb-theme-lbl">Switch Theme</span>
+          </button>
+        </div>
+      </div>
     </div>
   </header>
 
@@ -177,13 +362,52 @@
     ></iframe>
   </main>
 
+  <div id="dc-info-modal" role="dialog" aria-modal="true" aria-labelledby="dc-info-title">
+    <div class="dc-info-panel">
+      <div class="wm-modal-hdr">
+        <span class="wm-modal-title" id="dc-info-title">ℹ️ About Whiteboard (Draw.Chat)</span>
+        <button type="button" class="icon-btn" id="dc-info-close" aria-label="Close">✕</button>
+      </div>
+      <div class="dc-info-body">
+        <div>
+          <strong style="color:var(--t1);display:block;margin-bottom:5px;">How to Use</strong>
+          <ol class="dc-info-list">
+            <li>Use the Draw.Chat workspace below to create a blank or image-backed board, draw diagrams, write equations, or teach live.</li>
+            <li>Copy and share the room link from inside Draw.Chat if you want students or collaborators to join in real time.</li>
+            <li>Open the top-right <strong>⋮</strong> menu anytime to <strong>Reload Whiteboard</strong>, switch to <strong>Fullscreen</strong>, change <strong>Theme</strong>, or go <strong>Back to Home</strong>.</li>
+            <li>An active internet connection is required because Draw.Chat runs on their live servers.</li>
+          </ol>
+        </div>
+        <div class="dc-disclaimer">
+          <strong>Ownership &amp; Hosting Notice:</strong><br/>
+          We are <strong>NOT</strong> the owner, operator, or host of Draw.Chat. This page simply embeds the public <a href="https://draw.chat/" target="_blank" rel="noopener noreferrer">draw.chat</a> web application for convenience inside your study suite. All hosting, backend services, trademarks, and copyrights belong exclusively to the <strong>Draw.Chat team</strong>.
+        </div>
+      </div>
+      <div class="wm-modal-ftr">
+        <button type="button" class="btn btn-primary btn-sm" id="dc-info-ok">Got it</button>
+      </div>
+    </div>
+  </div>
+
   <div id="toasts"></div>
 
   <script type="module">
     import { $, initTheme, toast } from './shared/js/dom.js';
     import { initSiteRuntime } from './shared/js/site-prefs.js';
 
-    initTheme({ btnId: 'theme-btn', darkIconId: 'theme-icon-dark', lightIconId: 'theme-icon-light', storageKey: 'qpm-theme' });
+    const syncThemeLabel = (theme) => {
+      const lbl = $('wb-theme-lbl');
+      if (lbl) lbl.textContent = theme === 'dark' ? 'Switch to Light' : 'Switch to Dark';
+    };
+
+    initTheme({
+      btnId: 'theme-btn',
+      darkIconId: 'theme-icon-dark',
+      lightIconId: 'theme-icon-light',
+      storageKey: 'qpm-theme',
+      onChange: syncThemeLabel
+    });
+    syncThemeLabel(document.documentElement.dataset.theme || 'dark');
     initSiteRuntime();
 
     const DRAW_CHAT_URL = 'https://draw.chat/';
@@ -191,7 +415,52 @@
     const frame = $('dc-frame');
     const loader = $('dc-loader');
     const offlineEl = $('dc-offline');
+    const menuBtn = $('dc-menu-btn');
+    const menuDd = $('dc-menu-dd');
+    const infoModal = $('dc-info-modal');
     let fallbackTimer = null;
+
+    function setMenuOpen(open) {
+      if (!menuBtn || !menuDd) return;
+      menuDd.classList.toggle('show', open);
+      menuBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    }
+
+    function setInfoOpen(open) {
+      if (!infoModal) return;
+      infoModal.classList.toggle('show', open);
+      if (open) setMenuOpen(false);
+    }
+
+    menuBtn?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      setMenuOpen(!menuDd?.classList.contains('show'));
+    });
+
+    document.addEventListener('click', (e) => {
+      if (menuDd?.classList.contains('show') && !e.target.closest('#dc-menu-wrap')) {
+        setMenuOpen(false);
+      }
+    });
+
+    window.addEventListener('blur', () => {
+      // Clicking inside cross-origin Draw.Chat iframe blurs the parent window
+      setMenuOpen(false);
+    });
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        setMenuOpen(false);
+        setInfoOpen(false);
+      }
+    });
+
+    $('dc-info-btn')?.addEventListener('click', () => setInfoOpen(true));
+    $('dc-info-close')?.addEventListener('click', () => setInfoOpen(false));
+    $('dc-info-ok')?.addEventListener('click', () => setInfoOpen(false));
+    infoModal?.addEventListener('click', (e) => {
+      if (e.target === infoModal) setInfoOpen(false);
+    });
 
     function showLoader() {
       if (!loader) return;
@@ -224,6 +493,7 @@
     $('dc-dismiss-loader')?.addEventListener('click', hideLoader);
 
     $('dc-reload')?.addEventListener('click', () => {
+      setMenuOpen(false);
       syncNetworkState();
       if (navigator.onLine === false) return;
       showLoader();
@@ -241,6 +511,7 @@
     });
 
     const toggleFullscreen = async () => {
+      setMenuOpen(false);
       if (!stage) return;
       try {
         if (document.fullscreenElement) {
@@ -257,6 +528,7 @@
 
     $('dc-fs')?.addEventListener('click', toggleFullscreen);
     $('dc-fs-exit')?.addEventListener('click', toggleFullscreen);
+    $('theme-btn')?.addEventListener('click', () => setMenuOpen(false));
 
     document.addEventListener('fullscreenchange', () => {
       const btn = $('dc-fs');

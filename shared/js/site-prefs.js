@@ -1,7 +1,7 @@
 /* Site-wide preferences, custom font loader (IndexedDB), Manim-style animation helpers, and page transitions */
 
 export const SUITE_LAST_UPDATED = 'December 19, 2026';
-export const SUITE_VERSION = 'v15';
+export const SUITE_VERSION = 'v17';
 
 const PREFS_KEY = 'shibu_site_prefs';
 const FONT_DB_NAME = 'shibu_fonts_db';
@@ -40,6 +40,25 @@ export function applyAnimPref(enabled) {
 }
 
 /* IndexedDB helpers for custom uploaded fonts */
+const PRIMARY_FONT_SLOTS = {
+  bn: { family: 'ShibuCustomBN', cssVar: '--font-bn', fallback: "'Tiro Bangla', 'Times New Roman', serif" },
+  tt: { family: 'ShibuCustomTT', cssVar: '--font-tt', fallback: "'DM Serif Text', Georgia, serif" },
+  ui: { family: 'ShibuCustomUI', cssVar: '--font-ui', fallback: "'Plus Jakarta Sans', system-ui, sans-serif" }
+};
+const _loadedFontFaces = new Map();
+const _loadedFontStacks = new Map();
+
+function fontFamilyForSlot(slot) {
+  if (PRIMARY_FONT_SLOTS[slot]) return PRIMARY_FONT_SLOTS[slot].family;
+  return 'ShibuCustom_' + String(slot || 'paper').replace(/[^a-zA-Z0-9_]/g, '_');
+}
+
+function fontStackForSlot(slot) {
+  const fam = fontFamilyForSlot(slot);
+  if (PRIMARY_FONT_SLOTS[slot]) return `'${fam}', ${PRIMARY_FONT_SLOTS[slot].fallback}`;
+  return `'${fam}', 'Tiro Bangla', 'Times New Roman', serif`;
+}
+
 function openFontDb() {
   return new Promise((resolve, reject) => {
     if (typeof indexedDB === 'undefined') return reject(new Error('IndexedDB unavailable'));
@@ -53,16 +72,75 @@ function openFontDb() {
   });
 }
 
+async function getAllCustomFontRecords() {
+  try {
+    const db = await openFontDb();
+    return await new Promise((resolve) => {
+      const tx = db.transaction(FONT_STORE, 'readonly');
+      const store = tx.objectStore(FONT_STORE);
+      const out = [];
+      const req = store.openCursor();
+      req.onsuccess = (e) => {
+        const cur = e.target.result;
+        if (!cur) return resolve(out);
+        const val = cur.value || {};
+        out.push({
+          slot: String(cur.key),
+          name: val.name || String(cur.key),
+          buffer: val.buffer || null,
+          updatedAt: Number(val.updatedAt) || 0
+        });
+        cur.continue();
+      };
+      req.onerror = () => resolve(out);
+    });
+  } catch (_) {
+    return [];
+  }
+}
+
+export async function listCustomFonts() {
+  const records = await getAllCustomFontRecords();
+  const order = { bn: 0, tt: 1, ui: 2 };
+  return records
+    .filter((r) => Boolean(r.buffer))
+    .map((r) => ({
+      slot: r.slot,
+      name: r.name,
+      family: fontFamilyForSlot(r.slot),
+      cssStack: fontStackForSlot(r.slot),
+      isPrimary: Boolean(PRIMARY_FONT_SLOTS[r.slot]),
+      updatedAt: r.updatedAt
+    }))
+    .sort((a, b) => {
+      const oa = order[a.slot] ?? 99;
+      const ob = order[b.slot] ?? 99;
+      if (oa !== ob) return oa - ob;
+      return (b.updatedAt || 0) - (a.updatedAt || 0);
+    });
+}
+
+export function getFontFamilyForSlot(slot) {
+  if (!slot) return '';
+  return _loadedFontStacks.get(String(slot)) || '';
+}
+
 export async function saveCustomFont(slot, name, arrayBuffer) {
+  const actualSlot =
+    !slot || slot === 'extra'
+      ? `extra_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`
+      : String(slot);
   const db = await openFontDb();
   await new Promise((resolve, reject) => {
     const tx = db.transaction(FONT_STORE, 'readwrite');
-    tx.objectStore(FONT_STORE).put({ name, buffer: arrayBuffer }, slot);
+    tx.objectStore(FONT_STORE).put({ name, buffer: arrayBuffer, updatedAt: Date.now() }, actualSlot);
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
   });
   saveSitePrefs({ hasCustomFonts: true });
   await applyCustomFonts();
+  try { window.dispatchEvent(new CustomEvent('shibu:fonts-changed', { detail: { slot: actualSlot, name } })); } catch (_) {}
+  return { slot: actualSlot, name, family: fontFamilyForSlot(actualSlot), cssStack: fontStackForSlot(actualSlot) };
 }
 
 export async function getCustomFontMeta(slot) {
@@ -89,30 +167,45 @@ export async function clearCustomFont(slot) {
       tx.onerror = () => reject(tx.error);
     });
   } catch (_) {}
-  const root = document.documentElement;
-  if (slot === 'bn') root.style.removeProperty('--font-bn');
-  if (slot === 'tt') root.style.removeProperty('--font-tt');
-  if (slot === 'ui') root.style.removeProperty('--font-ui');
+  const prevFace = _loadedFontFaces.get(String(slot));
+  if (prevFace && typeof document !== 'undefined' && document.fonts) {
+    try { document.fonts.delete(prevFace); } catch (_) {}
+  }
+  _loadedFontFaces.delete(String(slot));
+  _loadedFontStacks.delete(String(slot));
+  if (typeof document !== 'undefined') {
+    const root = document.documentElement;
+    if (PRIMARY_FONT_SLOTS[slot]) root.style.removeProperty(PRIMARY_FONT_SLOTS[slot].cssVar);
+  }
+  const remaining = await listCustomFonts();
+  saveSitePrefs({ hasCustomFonts: remaining.length > 0 });
+  try { window.dispatchEvent(new CustomEvent('shibu:fonts-changed', { detail: { slot, cleared: true } })); } catch (_) {}
 }
 
 export async function applyCustomFonts() {
-  if (typeof FontFace === 'undefined' || !document.fonts) return;
-  const slots = [
-    { slot: 'bn', family: 'ShibuCustomBN', cssVar: '--font-bn', fallback: "'Tiro Bangla', 'Times New Roman', serif" },
-    { slot: 'tt', family: 'ShibuCustomTT', cssVar: '--font-tt', fallback: "'DM Serif Text', Georgia, serif" },
-    { slot: 'ui', family: 'ShibuCustomUI', cssVar: '--font-ui', fallback: "'Plus Jakarta Sans', system-ui, sans-serif" }
-  ];
-  for (const cfg of slots) {
-    const rec = await getCustomFontMeta(cfg.slot);
-    if (rec && rec.buffer) {
-      try {
-        const face = new FontFace(cfg.family, rec.buffer);
-        const loaded = await face.load();
-        document.fonts.add(loaded);
-        document.documentElement.style.setProperty(cfg.cssVar, `'${cfg.family}', ${cfg.fallback}`);
-      } catch (_) {}
-    }
+  if (typeof FontFace === 'undefined' || typeof document === 'undefined' || !document.fonts) return [];
+  const records = await getAllCustomFontRecords();
+  for (const rec of records) {
+    if (!rec.buffer) continue;
+    const family = fontFamilyForSlot(rec.slot);
+    const stack = fontStackForSlot(rec.slot);
+    try {
+      const prevFace = _loadedFontFaces.get(rec.slot);
+      if (prevFace) {
+        try { document.fonts.delete(prevFace); } catch (_) {}
+      }
+      const bufCopy = rec.buffer instanceof ArrayBuffer ? rec.buffer.slice(0) : rec.buffer;
+      const face = new FontFace(family, bufCopy);
+      const loaded = await face.load();
+      document.fonts.add(loaded);
+      _loadedFontFaces.set(rec.slot, loaded);
+      _loadedFontStacks.set(rec.slot, stack);
+      if (PRIMARY_FONT_SLOTS[rec.slot]) {
+        document.documentElement.style.setProperty(PRIMARY_FONT_SLOTS[rec.slot].cssVar, stack);
+      }
+    } catch (_) {}
   }
+  return records;
 }
 
 const WM_TEMPLATE_CACHE = 'shibu-wm-template-v1';
@@ -262,12 +355,17 @@ export function animateLiveReveal(containerEl, prevLen = 0, nextLen = 0) {
 export function initSiteRuntime() {
   const prefs = getSitePrefs();
   applyAnimPref(prefs.animations);
-  if (prefs.hasCustomFonts) applyCustomFonts();
+  const fontsPromise =
+    typeof document !== 'undefined' && prefs.hasCustomFonts
+      ? applyCustomFonts()
+      : Promise.resolve([]);
 
-  if (typeof document === 'undefined') return;
-  window.addEventListener('pageshow', () => {
-    if (document.body) {
-      document.body.classList.remove('anim-page-enter', 'anim-page-exit');
-    }
-  });
+  if (typeof document !== 'undefined') {
+    window.addEventListener('pageshow', () => {
+      if (document.body) {
+        document.body.classList.remove('anim-page-enter', 'anim-page-exit');
+      }
+    });
+  }
+  return fontsPromise;
 }
